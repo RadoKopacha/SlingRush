@@ -1,6 +1,4 @@
-GodotBuild/
 .godot/
-*.exe
-*.pck
-*.zip
-tour.cfg
+*.keystore
+*.apk
+test/

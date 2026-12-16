@@ -70,11 +70,11 @@ func _ready():
 	env.fog_light_energy=.62
 	env.fog_light_color=Color("ffdfc4")
 	cam.environment=env
-	cam.far=350
+	cam.far=210
 	var sun=DirectionalLight3D.new()
 	add_child(sun)
 	sun.rotation_degrees=Vector3(-52,-35,0)
-	sun.shadow_enabled=true
+	sun.shadow_enabled=false
 	sun.light_energy=.72
 	add_child(launcher)
 	for s in [-1,1]:
@@ -511,6 +511,7 @@ func button(txt,x,y,w,action,hot=false):
 	b.pressed.connect(action)
 
 func menu(shop=false):
+	reset_touch()
 	launcher.hide()
 	world.show()
 	
@@ -616,7 +617,7 @@ func draw_lobby(shop):
 		price_tag(i,x+9,620,146)
 	bubble(908,521,348,168,ACCENT,start)
 	pop("DRIVE",908,560,348,43)
-	pop("SPACE TO LAUNCH",908,628,348,14)
+	pop("HOLD TO LAUNCH",908,628,348,14)
 
 func price_tag(i,x,y,w):
 	var cost=price(i)
@@ -679,9 +680,70 @@ func start():
 		a[3]=false
 		a[0].show()
 	mode="aim"
+	print("SR_AIM")
 	display()
 
+var fingers={}
+var touch_keys={}
+var zones={
+	"left":Rect2(24,510,190,172),
+	"right":Rect2(226,510,190,172),
+	"brake":Rect2(856,510,190,172),
+	"boost":Rect2(1058,510,198,172)
+}
+
+func held(action):
+	return fingers.values().has(action)
+
+func reset_touch():
+	fingers.clear()
+	touch_keys.clear()
+
+func finger(e):
+	if e is InputEventScreenTouch and (not e.pressed or e.canceled):
+		fingers.erase(e.index)
+	elif mode=="aim":
+		if e is InputEventScreenTouch and not Rect2(0,0,205,130).has_point(e.position):
+			fingers[e.index]="pull"
+	elif mode=="run":
+		fingers.erase(e.index)
+		for action in zones:
+			if zones[action].has_point(e.position):
+				fingers[e.index]=action
+				break
+	for action in touch_keys:
+		touch_keys[action].modulate=Color.WHITE if held(action) else Color(1,1,1,.69)
+
+func toggle_pause():
+	if mode=="run":
+		reset_touch()
+		mode="paused"
+		print("SR_PAUSE")
+		wipe(ui)
+		bubble(392,122,496,463,OUT)
+		pop("PAUSED",392,153,496,48,SUN)
+		big_action("RESUME",264,GREEN,resume_run)
+		big_action("RESTART",362,BLUE,start)
+		big_action("HOME",460,BERRY,menu)
+	elif mode=="paused":
+		resume_run()
+	elif mode!="home":
+		menu()
+	else:
+		get_tree().quit()
+
+func _notification(what):
+	if what==NOTIFICATION_WM_GO_BACK_REQUEST:
+		toggle_pause()
+	if what==NOTIFICATION_APPLICATION_PAUSED or what==NOTIFICATION_APPLICATION_FOCUS_OUT:
+		fingers.clear()
+		if mode=="run":
+			toggle_pause()
+		elif mode=="aim":
+			pull=0
+
 func display():
+	reset_touch()
 	wipe(ui)
 	if mode=="aim":
 		bubble(404,596,472,94,OUT)
@@ -702,28 +764,33 @@ func display():
 		meter.color=ACCENT
 
 
+	if mode=="aim":
+		bubble(28,26,155,83,OUT,menu)
+		pop("HOME",28,49,155,24)
+	else:
+		bubble(28,26,155,83,OUT,toggle_pause)
+		pop("PAUSE",28,49,155,24)
+		for action in zones:
+			var r=zones[action]
+			var key=bubble(r.position.x,r.position.y,r.size.x,r.size.y,ACCENT if action=="boost" else OUT)
+			key.modulate=Color(1,1,1,.69)
+			touch_keys[action]=key
+			pop({"left":"<","right":">","brake":"BRAKE","boost":"BOOST"}[action],r.position.x,560 if r.position.x<500 else 574,r.size.x,52 if r.position.x<500 else 27)
+
 func resume_run():
 	mode="run"
 	display()
 
 func _input(e):
+	if e is InputEventScreenTouch or e is InputEventScreenDrag:
+		finger(e)
 	if e.is_action_pressed("ui_cancel"):
-		if mode=="run":
-			mode="paused"
-			wipe(ui)
-			bubble(392,122,496,463,OUT)
-			pop("PAUSED",392,153,496,48,SUN)
-			big_action("RESUME",264,GREEN,resume_run)
-			big_action("RESTART",362,BLUE,start)
-			big_action("HOME",460,BERRY,menu)
-		elif mode=="paused":
-			resume_run()
-		elif mode!="home":
-			menu()
+		toggle_pause()
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_SPACE and mode in ["home","done"]:
 		start()
 
 func finish(d):
+	reset_touch()
 	mode="done"
 	var record=d>best
 	var reward=int((15+d*.45)*(1+rank_effect(3)*.25))+loot
@@ -755,13 +822,14 @@ func _physics_process(dt):
 	time+=dt
 	timer-=dt
 	var p=car.position
-	var axis=float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))-float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
+	var axis=float(held("right") or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))-float(held("left") or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
 	steering=move_toward(steering,axis,dt*(19.0 if axis*steering<=0 else 9.0)*(1+.08*rank_effect(6)))
 	if mode=="aim":
-		if Input.is_key_pressed(KEY_SPACE) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		if held("pull") or Input.is_key_pressed(KEY_SPACE) or (not OS.has_feature("android") and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)):
 			pull=minf(12,pull+dt*9.5*(1+rank_effect(13)*.1)/(1+.075*pull))
 		elif pull>=1.6:
 			mode="run"
+			print("SR_DRIVE")
 			display()
 		else:
 			pull=move_toward(pull,0,dt*10)
@@ -806,11 +874,11 @@ func _physics_process(dt):
 			lateral=clampf(((0.0 if axis==0 else speed*tan(angle))-v.x)*response,-grip*(1+.06*rank_effect(5)),grip*(1+.06*rank_effect(5)))
 			acc.x+=lateral
 			acc.z+=2.35-rank_effect(2)*.26+absf(lateral)*.024
-			if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+			if held("brake") or Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
 				acc.z+=8
 		if not attached and not grounded:
 			acc.x+=steering*(12.0+rank_effect(14)*2.0)-v.x*2.6
-		if not attached and fuel>0 and Input.is_key_pressed(KEY_W):
+		if not attached and fuel>0 and (held("boost") or Input.is_key_pressed(KEY_W)):
 			acc.z-=10.7+rank_effect(4)*1.2
 			fuel=maxf(0,fuel-dt)
 			flare=.09
@@ -927,6 +995,8 @@ func route_tick(p,d):
 				fuel+=.25+rank_effect(11)*.05
 				timer=.75
 				note="COIN STREAK    +%.2f s BOOST"%(.25+rank_effect(11)*.05)
+
+
 
 
 

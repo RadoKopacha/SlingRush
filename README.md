@@ -1,7 +1,7 @@
-# SlingRush
+# SlingRush for Android
 
-Launch a car down an endless road through five biomes. Every five upgrades evolve your car, up to 16 models.
+Download the SlingRush-APK artifact from the latest successful Android workflow run. Extract SlingRush.apk and install it on Android. This is a debug build with a fresh signing key per build. Reinstalling a different build may require uninstalling the previous one, which deletes its local progress.
 
-Open Rush/project.godot in Godot 4.4.1 and press F5. On Windows, BuildSlingRush.cmd downloads verified Godot tools and exports SlingRush.exe.
+Tap Drive, hold on the road to charge, then release. Use the left thumb to steer and the right thumb to boost or brake. Tap Pause or use Android Back. The game pauses when it loses focus.
 
-Hold Space and release to launch. Steer with A and D, boost with W, brake with S, and pause with Esc.
+Open Rush/project.godot in Godot 4.4.1. The Android preset targets ARM64, ARMv7 and x86_64. The workflow tests multitouch, exports the APK, verifies its signature and runs an Android emulator smoke test.
