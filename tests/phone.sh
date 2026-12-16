@@ -1,23 +1,34 @@
 set -eu
+trap 'adb logcat -d > phone.log; grep -E "SR_|SCRIPT ERROR|FATAL EXCEPTION|Fatal signal| E godot" phone.log | tail -40 || true' EXIT
+wait_for() {
+  for i in $(seq 1 32); do
+    if adb logcat -d -s godot:I | grep -q "$1"; then return 0; fi
+    sleep 1
+  done
+  echo "Missing $1"
+  return 1
+}
 adb install -r SlingRush.apk
 adb shell wm size 720x1280
 adb shell wm density 280
 adb logcat -c
 adb shell monkey -p com.radokopacha.slingrush -c android.intent.category.LAUNCHER 1
-sleep 14
+sleep 17
 adb exec-out screencap -p > home.png
 adb shell input tap 1000 600
-sleep 2
-adb shell input swipe 630 370 630 520 2300
-sleep 0.6
-adb exec-out screencap -p > road.png
+wait_for SR_AIM
+sleep 3
+adb shell input swipe 630 370 630 520 3000
+wait_for SR_DRIVE
+adb shell input swipe 1100 585 1100 585 400
+adb shell input swipe 105 585 105 585 300
 adb shell input tap 105 60
-sleep 1
+wait_for SR_PAUSE
 adb exec-out screencap -p > paused.png
-adb logcat -d > phone.log
+adb shell input tap 650 300
+sleep 1
+adb exec-out screencap -p > road.png
 adb shell pidof com.radokopacha.slingrush
-grep SR_AIM phone.log
-grep SR_DRIVE phone.log
-grep SR_PAUSE phone.log
-! grep -E 'SCRIPT ERROR|FATAL EXCEPTION|Fatal signal' phone.log
-
+wait_for 'SR_INPUT boost'
+wait_for 'SR_INPUT left'
+if adb logcat -d | grep -E 'SCRIPT ERROR|FATAL EXCEPTION|Fatal signal'; then exit 1; fi

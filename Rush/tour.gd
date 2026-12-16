@@ -65,12 +65,12 @@ func _ready():
 	env.tonemap_mode=Environment.TONE_MAPPER_LINEAR
 	env.tonemap_exposure=.83
 	env.fog_enabled=true
-	env.fog_density=.003
+	env.fog_density=.006
 	env.fog_sun_scatter=0
 	env.fog_light_energy=.62
 	env.fog_light_color=Color("ffdfc4")
 	cam.environment=env
-	cam.far=210
+	cam.far=160
 	var sun=DirectionalLight3D.new()
 	add_child(sun)
 	sun.rotation_degrees=Vector3(-52,-35,0)
@@ -409,14 +409,14 @@ func stream(d):
 		return
 	cursor=current
 	for id in sections.keys():
-		if id<current-1 or id>current+4:
+		if id<current-1 or id>current+3:
 			var old=sections[id]
 			hazards=hazards.filter(func(a): return a[0].get_parent()!=old)
 			pickups=pickups.filter(func(a): return a[0].get_parent()!=old)
 			world.remove_child(old)
 			old.queue_free()
 			sections.erase(id)
-	for id in range(maxi(0,current-1),current+5):
+	for id in range(maxi(0,current-1),current+4):
 		if not sections.has(id):
 			generate_section(id)
 
@@ -684,6 +684,7 @@ func start():
 	display()
 
 var fingers={}
+var press_ms=-1
 var touch_keys={}
 var zones={
 	"left":Rect2(24,510,190,172),
@@ -696,19 +697,31 @@ func held(action):
 	return fingers.values().has(action)
 
 func reset_touch():
+	press_ms=-1
 	fingers.clear()
 	touch_keys.clear()
 
 func finger(e):
 	if e is InputEventScreenTouch and (not e.pressed or e.canceled):
+		if mode=="aim" and fingers.get(e.index,"")=="pull" and press_ms>=0:
+			var elapsed=(Time.get_ticks_msec()-press_ms)*.001
+			var charge=(sqrt(1+.15*elapsed*9.5*(1+rank_effect(13)*.1))-1)/.075
+			pull=clampf(maxf(pull,charge),0,12)
+			print("SR_RELEASE ",pull)
+			press_ms=-1
 		fingers.erase(e.index)
 	elif mode=="aim":
 		if e is InputEventScreenTouch and not Rect2(0,0,205,130).has_point(e.position):
+			if not held("pull"):
+				press_ms=Time.get_ticks_msec()
+				print("SR_HOLD")
 			fingers[e.index]="pull"
 	elif mode=="run":
 		fingers.erase(e.index)
 		for action in zones:
 			if zones[action].has_point(e.position):
+				if e is InputEventScreenTouch:
+					print("SR_INPUT ",action)
 				fingers[e.index]=action
 				break
 	for action in touch_keys:
@@ -995,6 +1008,7 @@ func route_tick(p,d):
 				fuel+=.25+rank_effect(11)*.05
 				timer=.75
 				note="COIN STREAK    +%.2f s BOOST"%(.25+rank_effect(11)*.05)
+
 
 
 
