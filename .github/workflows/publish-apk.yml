@@ -1,0 +1,24 @@
+name: Publish tested build file
+on:
+  push:
+    branches: [SlingRush-APK]
+    paths: ['.github/workflows/publish-apk.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SlingRush-APK
+          github-token: ${{ github.token }}
+          run-id: 49905375382
+      - name: Verify and attach APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "a4f891403f149dd4b0d69926f56e907aec2279c44156ffc705544a48ac095caf  SlingRush.apk" | sha256sum -c -
+          gh release create android-preview-1 SlingRush.apk --repo "$GITHUB_REPOSITORY" --target 2a167bec84d758a00c5180a0d1abf9487bfe4943 --prerelease --title "SlingRush Android preview 1" --notes "Signed debug APK. Android emulator reached the launch screen but the driving test did not pass."
+          gh release view android-preview-1 --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].url'
