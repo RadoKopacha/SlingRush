@@ -1,0 +1,6 @@
+GodotBuild/
+.godot/
+*.exe
+*.pck
+*.zip
+tour.cfg
