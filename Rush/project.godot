@@ -1,5 +1,8 @@
 config_version=5
 [application]
+config/icon="res://slingrush.png"
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0.055, 0.075, 0.09, 1)
 config/name="Sling Rush Tour"
 run/main_scene="res://Main.tscn"
 [display]
@@ -10,3 +13,4 @@ window/stretch/mode="canvas_items"
 common/physics_ticks_per_second=120
 [rendering]
 renderer/rendering_method="gl_compatibility"
+

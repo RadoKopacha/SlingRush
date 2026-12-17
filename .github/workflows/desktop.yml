@@ -31,6 +31,11 @@ jobs:
           t="$HOME/.local/share/godot/export_templates/4.4.1.stable"
           mkdir -p "$t" ~/.config/godot
           unzip -jq *tpz 'templates/windows_*x86_64*.exe' -d "$t"
+      - name: Embed launcher art in the Windows template before packing game data
+        run: |
+          npm install --ignore-scripts --no-save resedit@2.0.3
+          convert Rush/slingrush.png -define icon:auto-resize=256,128,64,48,32,16 "$RUNNER_TEMP/game.ico"
+          node tests/icon.mjs "$RUNNER_TEMP/game.ico" "$HOME"/.local/share/godot/export_templates/4.4.1.stable/windows_release_x86_64.exe
       - name: Test and export
         run: |
           godot --headless --path Rush --import
@@ -42,3 +47,4 @@ jobs:
         with:
           name: SlingRush-Windows
           path: SlingRush.exe
+
