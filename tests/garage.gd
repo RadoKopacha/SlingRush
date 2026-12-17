@@ -32,4 +32,7 @@ func test():
 		g._physics_process(1.0/120)
 	assert(g.peak>60)
 	print("GARAGE_PASS")
+	g.queue_free()
+	await process_frame
+	await create_timer(.4).timeout
 	quit()

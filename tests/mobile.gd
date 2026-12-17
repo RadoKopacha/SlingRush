@@ -46,6 +46,9 @@ func test():
 		g.menu()
 		await process_frame
 	print("MOBILE_PASS")
+	g.queue_free()
+	await process_frame
+	await create_timer(.4).timeout
 	quit()
 
 
