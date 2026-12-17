@@ -60,15 +60,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "roadline-$GITHUB_RUN_NUMBER" SlingRush.apk --target "$GITHUB_SHA" --prerelease --title "SlingRush Roadline 1.1" --notes "Signed Android debug build with sound, new hazards and vehicle detailing. Separate install from Android preview 1, with separate progress."
+          gh release create "roadline-$GITHUB_RUN_NUMBER" SlingRush.apk --target "$GITHUB_SHA" --prerelease --title "SlingRush Tour 1.2" --notes "Signed Android debug build. New garage, missions, traffic, weather, drift and suspension. Separate install and progress."
           gh release view "roadline-$GITHUB_RUN_NUMBER" --json assets --jq '.assets[].url'
-      - name: Enable KVM
-        run: sudo chmod 666 /dev/kvm
+      - name: Configure virtual display
+        run: |
+          sudo chmod 666 /dev/kvm
+          Xvfb :99 -screen 0 1280x720x24 -ac +extension GLX > /tmp/virtual-display.log 2>&1 &
+          sed -i '/adb install/a adb shell settings put secure immersive_mode_confirmations confirmed' tests/phone.sh
+          sed -i '/sleep 22/a adb shell input tap 860 353; sleep 2' tests/phone.sh
       - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          DISPLAY: ':99'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          ANDROID_EMULATOR_USE_SYSTEM_LIBS: '1'
         with:
           api-level: 34
           arch: x86_64
           profile: pixel_5
+          emulator-options: -no-window -gpu host -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: bash tests/phone.sh
       - uses: actions/upload-artifact@v4
@@ -78,3 +87,4 @@ jobs:
           path: |
             *.png
             phone.log
+

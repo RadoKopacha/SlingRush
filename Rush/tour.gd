@@ -50,6 +50,7 @@ func wipe(n):
 func _ready():
 	var cfg=ConfigFile.new()
 	if cfg.load("user://tour.cfg")==OK:
+		profile.merge(cfg.get_value("game","tour",{}),true)
 		sound_on=cfg.get_value("game","audio",true)
 		cash=cfg.get_value("game","cash",100)
 		best=cfg.get_value("game","best",0)
@@ -78,6 +79,8 @@ func _ready():
 	sun.rotation_degrees=Vector3(-52,-35,0)
 	sun.shadow_enabled=false
 	sun.light_energy=.72
+	light_source=sun
+	setup_tour()
 	add_child(launcher)
 	for s in [-1,1]:
 		box(launcher,Vector3(s*4,1.3,0),Vector3(.4,2.6,.4),"593843")
@@ -97,6 +100,7 @@ func save():
 	cfg.set_value("game","best",best)
 	cfg.set_value("game","levels",lv)
 	cfg.set_value("game","audio",sound_on)
+	cfg.set_value("game","tour",profile)
 	cfg.save("user://tour.cfg")
 
 func total():
@@ -157,7 +161,9 @@ func build():
 		jet.hide()
 		jets.append(jet)
 	tier=unlocked()
-	var c=PAINT[tier]
+	trim.clear()
+	tune()
+	var c=PAINT[tier] if profile.paint==0 else LACQUER[profile.paint]
 	var dark="121928"
 	radius=.49 if tier in [2,5,9,13] else .39
 	body.position.y=radius-.39
@@ -175,7 +181,7 @@ func build():
 		box(body,Vector3(s*.74,.52,-2.26),Vector3(.41,.084,.04),"dfffff")
 		box(body,Vector3(s*.73,.64,2.18),Vector3(.39,.075,.03),"ff183b")
 		box(body,Vector3(s*.77,(roof+.84)/2,.23),Vector3(.085,roof-.84,.12),dark)
-		box(body,Vector3(s*.94,.98,-.53),Vector3(.28,.11,.17),c)
+		trim.append(box(body,Vector3(s*.94,.98,-.53),Vector3(.28,.11,.17),c))
 		box(body,Vector3(s*.97,.24,0),Vector3(.14,.14,1.92),dark)
 		box(body,Vector3(s*.96,.69,.32),Vector3(.03,.04,.22),dark)
 		box(body,Vector3(s*.63,.32,2.14),Vector3(.26,.11,.15),"748194")
@@ -195,7 +201,7 @@ func build():
 				cyl.height=part[1]
 				box(wheel,Vector3(s*part[2],0,0),null,part[3],cyl).rotation.z=PI/2
 			for i in 5:
-				box(wheel,Vector3(s*.205,0,0),Vector3(.024,.043,radius*1.39),"cbd5db").rotation.x=i*PI/5
+				box(wheel,Vector3(s*.205,0,0),Vector3(.024,.043,radius*1.39),ALLOY[profile.rim]).rotation.x=i*PI/5
 	if tier>0:
 		box(body,Vector3(0,1.22,1.84),Vector3(2.15,.07,.32),dark)
 	if tier==4:
@@ -237,6 +243,10 @@ func build():
 
 
 	trim_car(c,roof)
+	trim.append(box(body,Vector3(0,.26,2.19),Vector3(1.93,.13,.15),dark))
+	if total()>=3:
+		for side in [-1,1]:
+			trim.append(box(body,Vector3(side*1.04,.21,0),Vector3(.16,.11,2.05),c))
 
 var batches={}
 func prop(pos,size,tint,shape=0,rot=Vector3.ZERO):
@@ -474,6 +484,8 @@ func generate_section(id):
 	section=Node3D.new()
 	world.add_child(section)
 	sections[id]=section
+	var slope=(altitude(id*100+100)-altitude(id*100))*.01
+	section.transform=Transform3D(Basis(Vector3.RIGHT,Vector3.UP,Vector3(0,-slope,1)),Vector3.UP*(altitude(id*100)+slope*(origin_m-id*100)))
 	var start_m=id*100 if id>0 else -50
 	var end_m=(id+1)*100
 	var k=floori(id/3.0)
@@ -481,10 +493,10 @@ func generate_section(id):
 	var strip=SurfaceTool.new()
 	strip.begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 	for m in range(start_m,end_m+1,5):
-		strip.set_color(shade(SOIL,blend(m)))
+		strip.set_color(Color("45849a") if motif(id) in [2,12] else shade(SOIL,blend(m)))
 		strip.set_normal(Vector3.UP)
 		for x in [400,-400]:
-			strip.add_vertex(Vector3(x,-.07,origin_m-m))
+			strip.add_vertex(Vector3(x,-3. if motif(id) in [2,12] else -.07,origin_m-m))
 	var floor_mesh=box(section,Vector3.ZERO,null,"ffffff",strip.commit())
 	floor_mesh.material_override.vertex_color_use_as_albedo=true
 	floor_mesh.material_override.cull_mode=BaseMaterial3D.CULL_DISABLED
@@ -494,11 +506,14 @@ func generate_section(id):
 	for m in range(start_m,end_m,10):
 		var i=int(m/10.0)
 		var z=origin_m-m-5
-		var mix=blend(-z)
+		var mix=blend(m+5)
 		for s in [-1,1]:
 			prop(Vector3(s*7.7,.01,z),Vector3(.3,.02,10),"fff8cd" if i%2 else "fa573b")
 			prop(Vector3(s*2.6,.01,z),Vector3(.12,.02,4),"eee5cd")
 			var ratio=fposmod(i*.618+s*.25,1.0)
+			architecture(id,s,z,i)
+			if motif(id) in [1,2,7,8,9,10,12]:
+				continue
 			roadside((int(mix.x)+int(ratio<mix.y))%5,decor,s,z,i)
 	bake()
 	spawn_hazards(id)
@@ -558,9 +573,10 @@ func button(txt,x,y,w,action,hot=false):
 		style.border_color=Color("b63a10") if hot else Color("171614")
 		b.add_theme_stylebox_override(state,style)
 	b.add_theme_color_override("font_color",Color("201d18") if hot else Color.WHITE)
-	b.pressed.connect(action)
+	b.pressed.connect(action,CONNECT_DEFERRED)
 
 func menu(shop=false):
+	reset_run()
 	reset_touch()
 	launcher.hide()
 	world.show()
@@ -618,7 +634,7 @@ func bubble(x,y,w,h,tint,action=Callable(),radius=24):
 	b.focus_mode=Control.FOCUS_NONE
 	if action.is_valid():
 		b.pressed.connect(fx.bind("click_001"))
-		b.pressed.connect(action)
+		b.pressed.connect(action,CONNECT_DEFERRED)
 	else:
 		b.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	for state in ["normal","hover","pressed"]:
@@ -648,6 +664,8 @@ func pop(txt,x,y,w,sz,col=Color.WHITE,stroke=7):
 	return l
 
 func draw_lobby(shop):
+	option("GARAGE",26,112,210,garage,Color("34626c"))
+	option("TOUR LOG",26,194,210,journal)
 	bubble(26,24,235,65,OUT)
 	pop("%d CR"%cash,26,38,235,26,SUN)
 	bubble(920,24,176,65,OUT)
@@ -697,6 +715,7 @@ func rank_effect(index):
 	return lv[[0,2,4,1,2,3,3,4,1,1,1,2,0,0,3][index]]/3.0
 
 func start():
+	reset_run()
 	close_calls=0
 	slick=0
 	launcher.show()
@@ -873,6 +892,8 @@ func finish(d):
 	mode="done"
 	var record=d>best
 	var reward=int((15+d*.45)*(1+rank_effect(3)*.25))+loot
+	var extra=rewards(d)
+	reward+=extra
 	cash+=reward
 	best=maxi(best,d)
 	save()
@@ -883,6 +904,8 @@ func finish(d):
 	pop("%d km/h    /    %d coins    /    %d close passes"%[peak,chain,close_calls],370,231,540,20)
 	
 	pop("+%d CR"%reward,370,276,540,39,SUN)
+	if extra:
+		pop("Includes %d CR tour bonus"%extra,370,328,540,16,SUN)
 	big_action("PLAY AGAIN",359,GREEN,start)
 	big_action("UPGRADES",455,BLUE,menu)
 	big_action("QUIT",551,BERRY,get_tree().quit)
@@ -892,6 +915,9 @@ func big_action(txt,y,tint,action):
 	pop(txt,422,y+15,436,30)
 
 func _physics_process(dt):
+	if mode=="garage":
+		car.rotation.y+=dt*.48
+		return
 	if mode in ["home","shop"]:
 		showroom+=dt
 		car.rotation.y=-.95+.13*sin(showroom*.65)
@@ -902,6 +928,7 @@ func _physics_process(dt):
 	timer-=dt
 	slick=maxf(0,slick-dt)
 	var p=car.position
+	p.y=maxf(0,p.y-altitude(origin_m-p.z))
 	var axis=float(held("right") or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))-float(held("left") or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
 	steering=move_toward(steering,axis,dt*(19.0 if axis*steering<=0 else 9.0)*(1+.08*rank_effect(6)))
 	if mode=="aim":
@@ -909,7 +936,9 @@ func _physics_process(dt):
 			pull=minf(12,pull+dt*9.5*(1+rank_effect(13)*.1)/(1+.075*pull))
 		elif pull>=1.6:
 			mode="run"
-			fx("launch")
+			shake=.17*pull/12.
+			rumble(int(18+pull*3))
+			fx("launch",.82+pull*.024)
 			print("SR_DRIVE")
 			display()
 		else:
@@ -941,7 +970,7 @@ func _physics_process(dt):
 		meter.size.x=416*power
 		status.text="POWER    %d%%"%floori(power*100)
 	var speed=maxf(0,-v.z)
-	var angle=steering*minf(.58,8.7/(speed+4))
+	var angle=steering*[.76,1.,1.24][profile.feel]*minf(.58,8.7/(speed+4))
 	for wheel in wheels:
 		wheel.get_parent().rotation.y=-angle if wheel.get_parent().position.z<0 else 0
 	if mode=="run":
@@ -949,13 +978,16 @@ func _physics_process(dt):
 		var acc=force/mass+Vector3.DOWN*9.81-v*v.length()*.00072
 		var grounded=p.y<=.001
 		var lateral=0.0
+		var braking=held("brake") or Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)
+		slide=move_toward(slide,1. if braking and axis!=0 and speed>10 and grounded else 0.,dt*4.)
 		if not attached and grounded:
 			var grip=58.0 if axis==0 else (45.0 if axis*v.x<0 else 29.0)
 			var response=23.0 if axis==0 else 14.0
 			lateral=clampf(((0.0 if axis==0 else speed*tan(angle))-v.x)*response,-grip*(1+.06*rank_effect(5)),grip*(1+.06*rank_effect(5)))
-			acc.x+=lateral*(.36 if slick>0 else 1.0)
+			acc.z+=9.81*(altitude(origin_m-p.z+1.)-altitude(origin_m-p.z))
+			acc.x+=lateral*(1.-slide*.47-wet*.11)*(.36 if slick>0 else 1.0)
 			acc.z+=2.35-rank_effect(2)*.26+absf(lateral)*.024
-			if held("brake") or Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+			if braking:
 				acc.z+=8
 		if not attached and not grounded:
 			acc.x+=steering*(12.0+rank_effect(14)*2.0)-v.x*2.6
@@ -982,12 +1014,13 @@ func _physics_process(dt):
 			p.x=clampf(p.x,-6.7,6.7)
 		for wheel in wheels:
 			wheel.rotate_x(v.z*dt/radius)
-		car.rotation.y=lerp_angle(car.rotation.y,atan2(-v.x,maxf(7,-v.z)),dt*12)
-		body.rotation.z=lerpf(body.rotation.z,clampf(lateral*.0045,-.075,.075),dt*8)
-		body.rotation.x=lerpf(body.rotation.x,clampf(v.y*.025-acc.z*.003,-.15,.16),dt*8)
+		car.rotation.y=lerp_angle(car.rotation.y,-slide*steering*.37+atan2(-v.x,maxf(7,-v.z)),dt*12)
+		suspension(dt,p,acc,lateral)
 
 	if p.z< -4000:
 		origin_m+=3000
+		for child in trail.get_children():
+			child.position.z+=3000
 		p.z+=3000
 		for chunk in sections.values():
 			chunk.position.z+=3000
@@ -1021,6 +1054,7 @@ func _physics_process(dt):
 			a[3]=true
 			timer=.95
 			note=["ROCK","FALLEN TREE","EMERGENCY BRAKE","BARRIER","DRUMS","LOOSE TIRE","CARGO","OIL   /   LOW GRIP","VAN","CONES"][kind]
+			crash(obj,kind)
 			fx("impact" if kind not in [2,7] else "error_001")
 			if kind==7:
 				slick=.92
@@ -1031,9 +1065,14 @@ func _physics_process(dt):
 				obj.hide()
 	if mode=="run":
 		route_tick(p,d)
+		traffic_tick(dt,p,origin_m-p.z)
+		climate(dt,d,p+Vector3.UP*altitude(origin_m-p.z))
+		effects_tick(dt,p+Vector3.UP*altitude(origin_m-p.z))
+	p.y+=altitude(origin_m-p.z)
 	car.position=p
+	car.rotation.x=atan(altitude(origin_m-p.z+1.)-altitude(origin_m-p.z))
 	cam.fov=lerpf(cam.fov,63+minf(13,speed*.26)+(4 if flare>0 else 0)+pull*.42,dt*4)
-	cam.position=Vector3(p.x*.82-v.x*.075,3.45+p.y*.87,p.z+7.6+speed*.023)
+	cam.position=Vector3(p.x*.82-v.x*.075,3.45+p.y,p.z+7.6+speed*.023)
 	cam.look_at(p+Vector3(v.x*.14,.38,-5))
 	if mode=="run":
 		hud.text="%d km/h"%roundi(maxf(0,-v.z)*3.6)
@@ -1137,11 +1176,14 @@ func fx(key,rate=1.0):
 func settings():
 	mode="settings"
 	wipe(ui)
-	bubble(370,114,540,484,OUT)
-	pop("SETTINGS",370,148,540,36)
-	big_action("SOUND     "+("ON" if sound_on else "OFF"),232,ACCENT if sound_on else BLUE,switch_audio)
-	big_action("BACK",342,BLUE,menu)
-	big_action("QUIT",452,BERRY,get_tree().quit)
+	bubble(300,60,680,590,OUT)
+	pop("SETTINGS",300,78,680,34)
+	option("Sound    "+("ON" if sound_on else "OFF"),356,150,568,switch_audio)
+	option("Steering    "+["Soft","Standard","Quick"][profile.feel],356,235,568,change.bind("feel",3))
+	option("Graphics    "+["Battery","Balanced","High"][profile.quality],356,320,568,change.bind("quality",3))
+	option("Haptics    "+("ON" if profile.buzz else "OFF"),356,405,568,change.bind("buzz",2))
+	option("BACK",356,535,270,menu,ACCENT)
+	option("QUIT",654,535,270,get_tree().quit)
 
 func switch_audio():
 	sound_on=not sound_on
@@ -1156,7 +1198,10 @@ func _process(_dt):
 	var moving=mode=="run"
 	var speed=clampf(-v.z/65.0,0,1)
 	motor.volume_db=(-24+speed*8) if moving else -70
-	motor.pitch_scale=.73+speed*1.45
+	var rpm=.62+speed*1.12+fmod(speed*3.,1.)*.32
+	motor.pitch_scale=rpm*(.94+.012*tier)
+	engine_layer.pitch_scale=rpm
+	engine_layer.volume_db=-23+speed*6 if moving else -70
 	var boosting=moving and flare>0
 	if boosting and not was_boosting:
 		fx("boost")
@@ -1209,3 +1254,324 @@ func _exit_tree():
 	motor.stop()
 	for player in effects.values():
 		player.stop()
+
+
+# Tour profile and garage
+var profile={"paint":0,"rim":0,"feel":1,"quality":1,"buzz":1,"wins":[],"miles":0,"day":"","daily":0,"career":0}
+const LACQUER=["","d73b39","ffc04a","227982","4162b6","eee9d9","313438","c4719b"]
+const ALLOY=["cbd5db","eeb75f","3a414c","edeeef","cf6646"]
+const GOALS=["Travel 200 m","Collect 15 coins","Reach 180 km/h","Drift for 1 second","Make 2 close passes"]
+const BADGES=["First launch","Speedster  /  200 km/h","Collector  /  30 coins","Explorer  /  1 km","Engineer  /  20 upgrades"]
+var clock=0.0
+var slide=0.0
+var slide_time=0.0
+var damage=0
+var trim=[]
+var springs=[0.,0.,0.,0.]
+var rates=[0.,0.,0.,0.]
+var shake=0.
+var trail=Node3D.new()
+var sparks=[]
+var tracks=[]
+var last_track=Vector3.ZERO
+var light_source
+var rain=CPUParticles3D.new()
+var wet=0.
+var weather_time=0.
+var engine_layer=AudioStreamPlayer.new()
+
+func option(txt,x,y,w,action,color=BLUE):
+	bubble(x,y,w,64,color,action)
+	pop(txt,x,y+16,w,21)
+
+func change(key,count):
+	profile[key]=(profile[key]+1)%count
+	save()
+	if mode=="garage":
+		build()
+		garage()
+	else:
+		apply_quality()
+		settings()
+
+func apply_quality():
+	get_viewport().scaling_3d_scale=[.68,.88,1.0][profile.quality]
+	light_source.shadow_enabled=profile.quality==2
+	rain.amount=[60,180,360][profile.quality]
+
+func garage():
+	mode="garage"
+	wipe(ui)
+	pop("CUSTOM SHOP",340,42,600,36)
+	option("PAINT   /   "+["Factory","Chili","Honey","Lagoon","Cobalt","Ivory","Carbon","Rose"][profile.paint],120,563,350,change.bind("paint",8),Color("36535c"))
+	option("RIMS   /   "+["Silver","Gold","Black","White","Copper"][profile.rim],485,563,310,change.bind("rim",5))
+	option("DONE",810,563,350,menu,ACCENT)
+	pop("Tap to cycle finishes    /    Saved automatically",240,648,800,18)
+
+func day_reset():
+	var today=Time.get_date_string_from_system()
+	if profile.day!=today:
+		profile.day=today
+		profile.daily=0
+	return int(Time.get_unix_time_from_system()/86400)%3
+
+func journal():
+	mode="journal"
+	wipe(ui)
+	var j=day_reset()
+	bubble(144,48,992,620,OUT)
+	pop("TOUR LOG",200,78,880,36)
+	pop("DAILY   /   "+["Drive 600 m","Collect 40 coins","Complete 3 runs"][j],190,157,445,24,SUN)
+	pop("%d / %d    •    "%[profile.daily,[600,40,3][j]]+("CLAIMED" if profile.daily>=[600,40,3][j] else "+150 CR"),190,209,445,20)
+	pop("MISSION   /   +80 CR",190,292,445,22,SUN)
+	pop(GOALS[profile.career%5],190,336,445,21)
+	pop("Next milestone    %d m"%((profile.miles+1)*500),190,431,445,21)
+	pop("BADGES    %d / 5"%profile.wins.size(),645,157,435,24,SUN)
+	for i in 5:
+		pop(BADGES[i],645,216+54*i,435,20,SUN if i in profile.wins else Color("939fa6"))
+	option("BACK",425,550,430,menu,ACCENT)
+
+func rewards(d):
+	var j=day_reset()
+	var target=[600,40,3][j]
+	var bonus=0
+	if profile.daily<target:
+		profile.daily=mini(target,profile.daily+[d,chain,1][j])
+		if profile.daily==target:
+			bonus+=150
+	if [d>=200,chain>=15,peak>=180,slide_time>=1,close_calls>=2][profile.career%5]:
+		profile.career+=1
+		bonus+=80
+	for i in 5:
+		if i not in profile.wins and [true,peak>=200,chain>=30,d>=1000,total()>=20][i]:
+			profile.wins.append(i)
+			bonus+=50
+	var steps=floori(d/500.)
+	if steps>profile.miles:
+		bonus+=100*(steps-profile.miles)
+		profile.miles=steps
+	return bonus
+
+func setup_tour():
+	add_child(engine_layer)
+	add_child(trail)
+	add_child(rain)
+	rain.emitting=false
+	rain.local_coords=true
+	rain.emission_shape=CPUParticles3D.EMISSION_SHAPE_BOX
+	rain.emission_box_extents=Vector3(11,2,16)
+	rain.gravity=Vector3(1,-64,12)
+	rain.mesh=BoxMesh.new()
+	rain.mesh.size=Vector3(.022,.55,.022)
+	apply_quality()
+
+func tune():
+	var data=PackedByteArray()
+	data.resize(22050)
+	var base=26+2*tier
+	for i in 11025:
+		var t=TAU*i/11025.
+		var phase=base*t+.12*sin(3*t)
+		var pulse=.47*sin(phase)+.23*sin(phase*2)+.17*sin(phase*(3+tier%4))+.09*sin(phase*6+tier)
+		data.encode_s16(i*2,int(30000*pulse))
+	var sound=AudioStreamWAV.new()
+	sound.format=AudioStreamWAV.FORMAT_16_BITS
+	sound.mix_rate=22050
+	sound.data=data
+	sound.loop_mode=AudioStreamWAV.LOOP_FORWARD
+	sound.loop_end=11025
+	engine_layer.stream=sound
+	engine_layer.volume_db=-70
+	engine_layer.play()
+
+func reset_run():
+	car.rotation.x=0
+	if damage:
+		build()
+	damage=0
+	springs.fill(0.)
+	rates.fill(0.)
+	for wheel in wheels:
+		wheel.get_parent().position.y=radius
+	slide=0
+	slide_time=0
+	shake=0
+	clock=0
+	rain.emitting=false
+	wet=0
+	cam.v_offset=0
+	cam.h_offset=0
+	traffic.clear()
+	wipe(trail)
+	sparks.clear()
+	tracks.clear()
+	last_track=Vector3.ZERO
+	light_source.light_energy=.72
+	env.ambient_light_energy=.32
+
+func rumble(ms):
+	if profile.buzz and OS.has_feature("android"):
+		Input.vibrate_handheld(ms)
+
+func fragment(pos,velocity,col,size,life,smoke=false):
+	if sparks.size()>=48:
+		return
+	var m=box(trail,pos,size,col,geometry(1) if smoke else null)
+	if smoke:
+		m.scale=size
+		m.material_override.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	sparks.append([m,velocity,life,smoke])
+
+func crash(obj,kind):
+	shake=.19
+	rumble(65)
+	if kind in [2,7]:
+		return
+	if damage<trim.size():
+		var part=trim[damage]
+		part.hide()
+		fragment(part.global_position,Vector3(randf_range(-4,4),5,-6),part.material_override.albedo_color,part.mesh.size,1.3)
+		damage+=1
+		body.rotation.y=.018*damage
+	if kind in [1,3,4,6,9]:
+		for i in 9:
+			fragment(obj.global_position+Vector3.UP,Vector3(randf_range(-7,7),randf_range(2,8),randf_range(-13,-3)),["d49254","ff6b25","f4dfbb"][i%3],Vector3(.21,.22,.59),1.1)
+
+func suspension(dt,p,acc,lateral):
+	var heave=0.
+	var roll=0.
+	var pitch=0.
+	for i in 4:
+		var pivot=wheels[i].get_parent()
+		var x=signf(pivot.position.x)
+		var z=signf(pivot.position.z)
+		var road=.014*sin((origin_m-p.z-pivot.position.z)*1.4+x)
+		var contact=clampf(road-p.y,-.115,.08)
+		pivot.position.y=radius+contact
+		var target=contact+clampf(lateral*x*.002+acc.z*z*.0016,-.085,.085)
+		rates[i]+=((target-springs[i])*192.-rates[i]*19.)*dt
+		springs[i]+=rates[i]*dt
+		heave+=springs[i]
+		roll+=springs[i]*x
+		pitch-=springs[i]*z
+	body.position.y=radius-.39+rebound+heave*.25
+	body.rotation.z=roll*.25
+	body.rotation.x=pitch*.184+clampf(v.y*.016,-.12,.12)
+
+func effects_tick(dt,p):
+	for a in sparks.duplicate():
+		a[2]-=dt
+		var m=a[0]
+		if a[2]<=0:
+			m.queue_free()
+			sparks.erase(a)
+			continue
+		m.position+=a[1]*dt
+		if a[3]:
+			m.scale+=Vector3.ONE*dt*1.7
+			m.material_override.albedo_color.a=a[2]*.63
+		else:
+			a[1].y-=15*dt
+			m.rotate_x(9*dt)
+	if slide>.28 and p.y-altitude(origin_m-p.z)<.1:
+		slide_time+=dt
+		if last_track.distance_to(p)>.74:
+			for s in [-1,1]:
+				var pos=p+Vector3(s,.031,1.36)
+				var mark=box(trail,pos,Vector3(.28,.008,1.26),"212836")
+				mark.rotation.y=car.rotation.y
+				tracks.append(mark)
+				if tracks.size()>86:
+					tracks.pop_front().queue_free()
+				if profile.quality>0 or s==1:
+					fragment(pos,Vector3(s*.5,1.15,1),"d5d8da",Vector3.ONE*.38,.62,true)
+			last_track=p
+	shake=move_toward(shake,0,dt*.57)
+	var buffeting=shake+.018*smoothstep(35.,75.,-v.z)
+	cam.h_offset=sin(clock*86)*buffeting
+	cam.v_offset=sin(clock*113)*shake*.63
+	clock+=dt
+
+func altitude(d):
+	var segment=floori(d/100.)
+	var heights=[0.,0.,0.,0.,0.,0.,0.,5.,12.,16.,12.,5.,0.,0.,0.]
+	var j=posmod(segment,15)
+	return lerpf(heights[j],heights[(j+1)%15],fposmod(d,100.)*.01)
+
+func motif(id):
+	return posmod(id,15)
+
+func architecture(id,s,z,i):
+	match motif(id):
+		1,10:
+			prop(Vector3(s*8.6,4,z),Vector3(1,8,10),"3a4451")
+			prop(Vector3(s*4.5,8,z),Vector3(9,.5,10),"252e39")
+			prop(Vector3(s*7.9,6.6,z),Vector3(.34,.32,9),"ffce82")
+			prop(Vector3(s*8,2,z),Vector3(.26,.26,10),"f56b34")
+		2,12:
+			prop(Vector3(s*8.45,1,z),Vector3(.28,.29,10),"c04a38")
+			prop(Vector3(s*8.45,1,z),Vector3(.37,2,.4),"e97548")
+			if i%5==2:
+				prop(Vector3(s*8.55,7,z),Vector3(.92,15,1.3),"a43626")
+				prop(Vector3(s*4.3,13,z),Vector3(8.7,1,1),"d34f34")
+			var h=13.-absf(i%5-2)*4.
+			prop(Vector3(s*8.56,h,z),Vector3(.21,.21,10.8),"fff2d6",0,Vector3(.38*signf(i%5-2),0,0))
+			prop(Vector3(s*8.56,h*.5,z),Vector3(.09,h,.09),"dddcd3")
+		7,8:
+			prop(Vector3(s*29,-.5,z),Vector3(35,1,10),"a0def4")
+			prop(Vector3(s*17,.22,z),Vector3(6,.65,4),"ebfcff",1)
+			prop(Vector3(s*46,1,z),Vector3(26,35,19),"697a93",2)
+			prop(Vector3(s*46,15,z),Vector3(7,9,6),"ffffff",2)
+		9:
+			prop(Vector3(s*15,.01,z),Vector3(10,.2,10),"ff651e")
+			if i%4==1:
+				prop(Vector3(s*39,0,z),Vector3(48,50,45),"483436",2)
+				prop(Vector3(s*39,22,z),Vector3(9,8,9),"ff752e",2)
+				for k in 4:
+					prop(Vector3(s*39+k,28+k*4,z),Vector3.ONE*(3+k),"685860",1)
+		_:
+			if motif(id) in [6,11]:
+				prop(Vector3(s*24,0,z),Vector3(30,34,17),"69747b",2)
+
+func climate(dt,d,p):
+	weather_time+=dt
+	var night=smoothstep(.15,.95,-cos(weather_time*.118))
+	wet=smoothstep(.22,.74,sin(weather_time*.29-.85))
+	var cover=clampf(night*.84+wet*.26,0,.92)
+	env.background_color=env.background_color.lerp(Color("162442"),cover)
+	env.fog_light_color=env.fog_light_color.lerp(Color("30415d"),cover)
+	light_source.light_energy=.72-.48*night
+	env.ambient_light_energy=.32+.12*night
+	rain.position=p+Vector3(0,10,-7)
+	rain.emitting=wet>.24 and motif(floori(d/100.)) not in [1,10]
+
+var traffic=[]
+func traffic_tick(dt,p,d):
+	if traffic.is_empty() or traffic.back()[1]<d+125:
+		var n=Node3D.new()
+		trail.add_child(n)
+		var dist=d+randf_range(148,185)
+		var lane=[-5,0,5].pick_random()
+		n.position.x=lane
+		box(n,Vector3(0,.61,0),Vector3(1.86,.7,3.98),["b63630","417789","dbb474"].pick_random())
+		box(n,Vector3(0,1.15,.18),Vector3(1.61,.62,2.1),"212c3a")
+		for s in [-1,1]:
+			box(n,Vector3(.65*s,.68,2),Vector3(.46,.19,.06),"ff3232")
+			for z in [-1.25,1.25]:
+				piece(n,Vector3(.91*s,.35,z),Vector3(.69,.24,.69),"181a22",4,Vector3(0,0,PI/2))
+		traffic.append([n,dist,randf_range(7,13),false])
+	for a in traffic.duplicate():
+		a[1]+=a[2]*dt
+		var n=a[0]
+		n.position.z=origin_m-a[1]
+		n.position.y=altitude(a[1])
+		if a[1]<d-20:
+			n.queue_free()
+			traffic.erase(a)
+		elif not a[3] and absf(a[1]-d)<4 and absf(n.position.x-p.x)<2 and p.y<1.6:
+			a[3]=true
+			v.z*=.68
+			crash(n,8)
+			fx("impact")
+			note="TRAFFIC"
+			timer=.8
