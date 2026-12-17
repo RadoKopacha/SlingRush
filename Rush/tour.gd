@@ -810,6 +810,8 @@ func finger(e):
 	elif mode=="run":
 		fingers.erase(e.index)
 		for action in zones:
+			if profile.wheel and action in ["left","right"]:
+				continue
 			var hit=zones[action]
 			if action in ["left","right"]:
 				hit=Rect2(0 if action=="left" else 220,425,220 if action=="left" else 265,295)
@@ -850,6 +852,7 @@ func _notification(what):
 			pull=0
 
 func display():
+	dial=null
 	reset_touch()
 	wipe(ui)
 	if mode=="aim":
@@ -878,6 +881,8 @@ func display():
 		bubble(28,26,155,83,OUT,toggle_pause)
 		pop("PAUSE",28,49,155,24)
 		for action in zones:
+			if profile.wheel and action in ["left","right"]:
+				continue
 			var r=zones[action]
 			var key=bubble(r.position.x,r.position.y,r.size.x,r.size.y,ACCENT if action=="boost" else OUT)
 			key.modulate=Color(1,1,1,.69)
@@ -885,6 +890,9 @@ func display():
 			pop({"left":"<","right":">","brake":"BRAKE","boost":"BOOST"}[action],r.position.x,560 if r.position.x<500 else 574,r.size.x,52 if r.position.x<500 else 27)
 
 	if mode=="run":
+		if profile.wheel:
+			dial=preload("res://wheel.gd").new()
+			ui.add_child(dial)
 		feedback=pop("",338,45,604,24,SUN)
 
 func resume_run():
@@ -892,6 +900,8 @@ func resume_run():
 	display()
 
 func _input(e):
+	if mode=="run" and is_instance_valid(dial) and dial.capture(e):
+		return
 	if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and mode in ["aim","run"] and e.device!=-1:
 		var pointer=InputEventScreenTouch.new()
 		pointer.index=99
@@ -948,6 +958,10 @@ func _physics_process(dt):
 	var p=car.position
 	p.y=maxf(0,p.y-altitude(origin_m-p.z))
 	var axis=float(held("right") or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))-float(held("left") or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
+	if mode=="run" and is_instance_valid(dial):
+		var analog=dial.axis(dt)
+		if axis==0:
+			axis=analog
 	steering=move_toward(steering,axis,dt*(32.0 if axis*steering<=0 else 19.0)*(1+.08*rank_effect(6)))
 	if mode=="aim":
 		if held("pull") or Input.is_key_pressed(KEY_SPACE) or (not OS.has_feature("android") and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)):
@@ -1204,10 +1218,11 @@ func settings():
 	wipe(ui)
 	bubble(300,60,680,590,OUT)
 	pop("SETTINGS",300,78,680,34)
-	option("Sound    "+("ON" if sound_on else "OFF"),356,150,568,switch_audio)
-	option("Steering    "+["Soft","Standard","Quick"][profile.feel],356,235,568,change.bind("feel",3))
-	option("Graphics    "+["Battery","Balanced","High"][profile.quality],356,320,568,change.bind("quality",3))
-	option("Haptics    "+("ON" if profile.buzz else "OFF"),356,405,568,change.bind("buzz",2))
+	option("Sound    "+("ON" if sound_on else "OFF"),356,139,568,switch_audio)
+	option("Controls    "+("Wheel" if profile.wheel else "Buttons"),356,215,568,change.bind("wheel",2),Color("286268"))
+	option("Sensitivity    "+["Soft","Standard","Quick"][profile.feel],356,291,568,change.bind("feel",3))
+	option("Graphics    "+["Battery","Balanced","High"][profile.quality],356,367,568,change.bind("quality",3))
+	option("Haptics    "+("ON" if profile.buzz else "OFF"),356,443,568,change.bind("buzz",2))
 	option("BACK",356,535,270,menu,ACCENT)
 	option("QUIT",654,535,270,get_tree().quit)
 
@@ -1283,7 +1298,8 @@ func _exit_tree():
 
 
 # Tour profile and garage
-var profile={"paint":0,"rim":0,"feel":1,"quality":1,"buzz":1,"wins":[],"miles":0,"day":"","daily":0,"career":0}
+var dial
+var profile={"wheel":0,"paint":0,"rim":0,"feel":1,"quality":1,"buzz":1,"wins":[],"miles":0,"day":"","daily":0,"career":0}
 const LACQUER=["","d73b39","ffc04a","227982","4162b6","eee9d9","313438","c4719b"]
 const ALLOY=["cbd5db","eeb75f","3a414c","edeeef","cf6646"]
 const GOALS=["Travel 200 m","Collect 15 coins","Reach 180 km/h","Drift for 1 second","Make 2 close passes"]
