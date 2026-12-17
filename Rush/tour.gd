@@ -527,7 +527,14 @@ func spawn_hazards(id):
 	var rng=RandomNumberGenerator.new()
 	rng.seed=hash(Vector2i(run_seed,k))
 	# Keep the approach clear and allow a full lane change between rows.
-	var rows=[66,121,176,231,286] if k==0 or lv[0]>=8 else [29,72,115,158,201,244,287]
+	# 18 rows per 600 m at normal speed, 15 at high sling levels.
+	var rows=[66,98,130,162,194,226,258,290]
+	if k>0 and lv[0]<8:
+		rows=[20,50,80,110,140,170,200,230,260,290] if k%2 else [28,65,102,139,176,213,250,287]
+	elif k%2:
+		rows=[29,72,115,158,201,244,287]
+	elif k>0:
+		rows=[28,65,102,139,176,213,250,287]
 	for row in rows:
 		var distance=base+row+rng.randi_range(-2,2)
 		var x=[-4.7,0.,4.7][rng.randi_range(0,2)]
@@ -698,12 +705,13 @@ func draw_lobby(_shop):
 		slant(36+j*57,353,50,9,4,red if tier==15 or j<total()%5 else BLUE)
 	pop("FINAL EVOLUTION" if tier==15 else "%d upgrades to %s"%[5-total()%5,NAMES[tier+1]],31,377,312,17,PAPER).horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	pop("BEST    %d m"%best,31,432,296,22,bone).horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
-	bubble(506,24,213,64,ink)
-	pop("%d CR"%cash,506,38,213,24,gold)
+	bubble(506,24,213,64,ink,wallet)
+	coin(536,56)
+	pop("%d CR"%cash,552,41,162,20,gold)
 	for i in 3:
 		var x=743+i*173
 		bubble(x,24,161,64,ink,[garage,journal,settings][i])
-		pop(["GARAGE","TOUR LOG","SETTINGS"][i],x,43,161,18,bone)
+		pop(["GARAGE","MISSIONS","SETTINGS"][i],x,43,161,18,bone)
 	slant(0,500,1280,220,0,ink)
 	slant(0,500,1280,4,0,bone)
 	for i in 5:
@@ -735,7 +743,10 @@ func buy(i):
 		build()
 		fx("confirmation_001",1.25 if evolved else 1.0)
 		save()
-		menu(mode=="shop")
+		if mode=="wallet":
+			wallet()
+		else:
+			menu(mode=="shop")
 
 
 func rank_effect(index):
@@ -844,6 +855,7 @@ func finish(d):
 	var reward=int((15+d*.45)*(1+rank_effect(3)*.25))+loot
 	var extra=rewards(d)
 	reward+=extra
+	profile.receipt=[reward-loot-extra,loot,extra,reward]
 	cash+=reward
 	best=maxi(best,d)
 	save()
@@ -1222,7 +1234,7 @@ func _exit_tree():
 
 # Tour profile and garage
 var dial
-var profile={"wheel":0,"paint":0,"rim":0,"feel":1,"quality":1,"buzz":1,"wins":[],"miles":0,"day":"","daily":0,"career":0}
+var profile={"wheel":0,"paint":0,"rim":0,"feel":1,"quality":1,"buzz":1,"wins":[],"miles":0,"day":"","tasks":[0,0,0],"receipt":[0,0,0,0],"career":0}
 const LACQUER=["","d73b39","ffc04a","227982","4162b6","eee9d9","313438","c4719b"]
 const ALLOY=["cbd5db","eeb75f","3a414c","edeeef","cf6646"]
 const GOALS=["Travel 200 m","Collect 15 coins","Reach 180 km/h","Drift for 1 second","Make 2 close passes"]
@@ -1274,37 +1286,107 @@ func garage():
 	option("DONE",810,563,350,menu,ACCENT)
 	pop("Tap to cycle finishes    /    Saved automatically",240,648,800,18)
 
+const GOLD=Color("ffc34c")
+const DARK=Color("171b20")
+const CARD=Color("2b3137")
+const DONE=Color("8ad5ae")
+const DAILY_TARGET=[600,40,3]
+
 func day_reset():
 	var today=Time.get_date_string_from_system()
 	if profile.day!=today:
 		profile.day=today
-		profile.daily=0
-	return int(Time.get_unix_time_from_system()/86400)%3
+		profile.tasks=[0,0,0]
+
+func coin(x,y):
+	for r in [19,15,12]:
+		var disk=Polygon2D.new()
+		var points=PackedVector2Array()
+		for i in 32:
+			points.append(Vector2(x,y)+Vector2.RIGHT.rotated(TAU*i/32.)*r)
+		disk.polygon=points
+		disk.color=Color("c27a1b") if r==15 else GOLD
+		ui.add_child(disk)
+	slant(x-2,y-7,7,14,4,Color("9d5a12"))
+
+func caption(txt,x,y,w,size,tint=PAPER):
+	pop(txt,x,y,w,size,tint).horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
+
+func page(title):
+	wipe(ui)
+	bubble(0,0,1280,720,Color("101419e5"),Callable(),0)
+	bubble(68,36,1144,648,DARK)
+	for i in 3:
+		slant(120+17*i,84,11,26,8,ACCENT)
+	caption(title,188,68,580,40)
+	option("BACK",1004,64,164,menu,ACCENT)
+
+func progress(x,y,w,value,target,color):
+	bubble(x,y,w,10,Color("454b50"),Callable(),5)
+	if value>0:
+		bubble(x,y,maxf(10.,w*minf(1.,float(value)/target)),10,color,Callable(),5)
 
 func journal():
 	mode="journal"
-	wipe(ui)
-	var j=day_reset()
-	bubble(144,48,992,620,OUT)
-	pop("TOUR LOG",200,78,880,36)
-	pop("DAILY   /   "+["Drive 600 m","Collect 40 coins","Complete 3 runs"][j],190,157,445,24,SUN)
-	pop("%d / %d    •    "%[profile.daily,[600,40,3][j]]+("CLAIMED" if profile.daily>=[600,40,3][j] else "+150 CR"),190,209,445,20)
-	pop("MISSION   /   +80 CR",190,292,445,22,SUN)
-	pop(GOALS[profile.career%5],190,336,445,21)
-	pop("Next milestone    %d m"%((profile.miles+1)*500),190,431,445,21)
-	pop("BADGES    %d / 5"%profile.wins.size(),645,157,435,24,SUN)
+	day_reset()
+	page("DAILY MISSIONS")
+	var count=0
+	for i in 3:
+		var y=176+134*i
+		var value=profile.tasks[i]
+		var complete=value>=DAILY_TARGET[i]
+		count+=int(complete)
+		bubble(110,y,616,118,CARD)
+		caption(["Drive 600 metres","Collect 40 coins","Finish 3 runs"][i],134,y+15,340,24)
+		pop("PAID" if complete else "+50 CR",566,y+14,138,22,DONE if complete else GOLD)
+		progress(136,y+74,394,value,DAILY_TARGET[i],DONE if complete else ACCENT)
+		pop("%d / %d"%[value,DAILY_TARGET[i]],542,y+60,162,20)
+	caption("%d / 3 complete    •    Paid automatically at run end"%count,120,586,608,19)
+	caption("Resets at midnight",120,621,550,16,Color("bbc2c8"))
+	bubble(752,176,416,476,CARD)
+	caption("NEXT MISSION     +80 CR",780,201,370,19,GOLD)
+	caption(GOALS[profile.career%5],780,237,366,24)
+	caption("Next milestone    %d m"%((profile.miles+1)*500),780,292,366,19)
+	progress(780,334,355,best-profile.miles*500,500,GOLD)
+	caption("BADGES     %d / 5"%profile.wins.size(),780,370,340,20,GOLD)
 	for i in 5:
-		pop(BADGES[i],645,216+54*i,435,20,SUN if i in profile.wins else Color("939fa6"))
-	option("BACK",425,550,430,menu,ACCENT)
+		caption(BADGES[i],780,415+i*42,370,18,DONE if i in profile.wins else Color("adb4bb"))
+
+func wallet():
+	mode="wallet"
+	page("COIN WALLET")
+	bubble(110,166,455,486,CARD)
+	caption("AVAILABLE",142,192,370,17,GOLD)
+	coin(164,270)
+	caption("%d CR"%cash,200,234,352,46)
+	caption("LAST RUN",142,335,360,18,GOLD)
+	for i in 4:
+		var y=382+53*i
+		caption(["Distance & income","Coins & driving","Tour bonuses","Total earned"][i],142,y,242,19)
+		pop("+%d CR"%profile.receipt[i],370,y,172,20,GOLD if i==3 else PAPER)
+	caption("UPGRADES",604,172,525,24)
+	for i in 5:
+		var y=226+84*i
+		var cost=price(i)
+		var ready=lv[i]<15 and cash>=cost
+		bubble(600,y,568,73,CARD)
+		caption(PARTS[i],620,y+10,226,21)
+		caption("Level %d / 15"%lv[i],621,y+39,218,16,Color("c4cbd0"))
+		if ready:
+			bubble(918,y+9,230,54,ACCENT,buy.bind(i))
+			pop("BUY    %d CR"%cost,918,y+23,230,18)
+		else:
+			pop("MAX LEVEL" if lv[i]==15 else "Need %d more CR"%(cost-cash),874,y+22,278,18,GOLD)
+
 
 func rewards(d):
-	var j=day_reset()
-	var target=[600,40,3][j]
+	day_reset()
 	var bonus=0
-	if profile.daily<target:
-		profile.daily=mini(target,profile.daily+[d,chain,1][j])
-		if profile.daily==target:
-			bonus+=150
+	for i in 3:
+		if profile.tasks[i]<DAILY_TARGET[i]:
+			profile.tasks[i]=mini(DAILY_TARGET[i],profile.tasks[i]+[d,chain,1][i])
+			if profile.tasks[i]==DAILY_TARGET[i]:
+				bonus+=50
 	if [d>=200,chain>=15,peak>=180,slide_time>=1,close_calls>=2][profile.career%5]:
 		profile.career+=1
 		bonus+=80
