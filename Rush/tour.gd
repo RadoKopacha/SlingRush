@@ -50,11 +50,13 @@ func wipe(n):
 func _ready():
 	var cfg=ConfigFile.new()
 	if cfg.load("user://tour.cfg")==OK:
+		sound_on=cfg.get_value("game","audio",true)
 		cash=cfg.get_value("game","cash",100)
 		best=cfg.get_value("game","best",0)
 		lv=cfg.get_value("game","levels",lv)
 	normalize_levels()
 	
+	init_audio()
 	for n in [world,car,cam,ui]:
 		add_child(n)
 	env.background_mode=Environment.BG_COLOR
@@ -94,6 +96,7 @@ func save():
 	cfg.set_value("game","cash",cash)
 	cfg.set_value("game","best",best)
 	cfg.set_value("game","levels",lv)
+	cfg.set_value("game","audio",sound_on)
 	cfg.save("user://tour.cfg")
 
 func total():
@@ -232,6 +235,8 @@ func build():
 				box(body,Vector3(s*.87,.96,1.54),Vector3(.09,.72,.92),c).rotation.z=-s*.32
 				box(body,Vector3(s*.68,.48,2.19),Vector3(.49,.045,.06),"38ffed")
 
+
+	trim_car(c,roof)
 
 var batches={}
 func prop(pos,size,tint,shape=0,rot=Vector3.ZERO):
@@ -384,6 +389,51 @@ func obstacle(n,kind):
 				piece(n,Vector3(s*.76,1.13,0),Vector3(.24,.13,.24),"343945",4)
 				piece(n,Vector3(s*.76,1.27,0),Vector3(.2,.2,.2),"ffbc19",3)
 
+
+		4: # Roadwork drums
+			for s in [-1,1]:
+				for i in 6:
+					piece(n,Vector3(.51*s,.12+i*.22,0),Vector3(.94 if i==0 else .8,.22,.94 if i==0 else .8),["29282a","f96519","fff3d4","f96519","fff3d4","f96519"][i],4)
+		5: # Rolling tire
+			var hoop=TorusMesh.new()
+			hoop.inner_radius=.36
+			hoop.outer_radius=.82
+			box(n,Vector3.ZERO,null,"18191d",hoop).rotation.x=PI/2
+			for s in [-1,1]:
+				piece(n,Vector3(0,0,.17*s),Vector3(.98,.08,.98),"aca99a",4,Vector3(PI/2,0,0))
+				for i in 5:
+					var a=i*TAU/5
+					piece(n,Vector3(.3*cos(a),.3*sin(a),.22*s),Vector3(.21,.02,.21),"212532",4,Vector3(PI/2,0,0))
+		6: # Cargo
+			for j in 3:
+				var p=Vector3([-.58,.58,0][j],.57+int(j==2)*1.12,0)
+				box(n,p,Vector3.ONE*1.1,"b87339")
+				for s in [-1,1]:
+					box(n,p+Vector3(.48*s,0,.56),Vector3(.12,1.1,.07),"efbc79")
+					box(n,p+Vector3(0,.48*s,.56),Vector3(1,.12,.07),"efbc79")
+				box(n,p+Vector3(0,0,.57),Vector3(1.24,.12,.06),"edbf86").rotation.z=.785
+		7: # Oil
+			for j in 7:
+				piece(n,Vector3(.78*sin(j),.03+j*.002,.54*cos(j)),Vector3(1.86,.015,1.73),"19172e",4)
+			for j in 3:
+				box(n,Vector3(.5*j-.7,.056,.3*j-.35),Vector3(.82,.01,.085),"8274be").rotation.y=.24
+		8: # Maintenance van
+			box(n,Vector3(0,1.27,0),Vector3(2.15,1.94,3.8),"f6a729")
+			box(n,Vector3(0,.46,1.93),Vector3(2.22,.24,.14),"262a30")
+			box(n,Vector3(0,2.32,0),Vector3(1.5,.18,.36),"fff677")
+			for s in [-1,1]:
+				box(n,Vector3(.48*s,1.77,1.91),Vector3(.85,.62,.06),"243945")
+				box(n,Vector3(.96*s,.94,1.92),Vector3(.15,.55,.09),"fa3923")
+				box(n,Vector3(.34*s,1,1.94),Vector3(.87,.17,.05),"fff2d5").rotation.z=-s*.55
+				for z in [-1.22,1.22]:
+					piece(n,Vector3(s,.41,z),Vector3(.83,.36,.83),"202128",4,Vector3(0,0,PI/2))
+		9: # Road cones
+			for j in 3:
+				var p=Vector3((j-1)*1.05,0,.28*j)
+				box(n,p+Vector3.UP*.075,Vector3(.8,.15,.8),"242636")
+				piece(n,p+Vector3.UP*.62,Vector3(.7,1,.7),"ff591b",2)
+				piece(n,p+Vector3.UP*.65,Vector3(.41,.19,.41),"fffbea",3)
+
 const SOIL=["ec995c","70ae70","94afc7","9c5043","e898ab"]
 const SKY=["70c6ee","8fd9ff","b8d5fa","ff987a","96cef4"]
 const MIST=["ffe0bd","d5ebdf","e7f6ff","ffb69e","ffdfea"]
@@ -464,13 +514,13 @@ func spawn_hazards(id):
 	for i in 10:
 		var x=[0,-4,3,0,4,-3][rng.randi_range(0,5)]
 		var distance=base+25+i*29+rng.randi_range(-4,4)
-		var kind=rng.randi_range(0,3)
+		var kind=rng.randi_range(0,9)
 		if distance<start_m or distance>=end_m:
 			continue
 		var n=Node3D.new()
 		sections[id].add_child(n)
 		n.position=Vector3(x,0,origin_m-distance)
-		hazards.append([n,kind,x,false])
+		hazards.append([n,kind,x,false,false])
 		obstacle(n,kind)
 
 func label(txt,x,y,sz,col=Color.WHITE):
@@ -566,6 +616,7 @@ func bubble(x,y,w,h,tint,action=Callable(),radius=24):
 	b.size=Vector2(w,h)
 	b.focus_mode=Control.FOCUS_NONE
 	if action.is_valid():
+		b.pressed.connect(fx.bind("click_001"))
 		b.pressed.connect(action)
 	else:
 		b.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -598,10 +649,10 @@ func pop(txt,x,y,w,sz,col=Color.WHITE,stroke=7):
 func draw_lobby(shop):
 	bubble(26,24,235,65,OUT)
 	pop("%d CR"%cash,26,38,235,26,SUN)
-	bubble(947,24,222,65,OUT)
-	pop("BEST   %d m"%best,947,42,222,20)
-	bubble(1185,24,69,65,OUT,get_tree().quit)
-	pop("?",1185,33,69,31)
+	bubble(920,24,176,65,OUT)
+	pop("BEST   %d m"%best,920,42,176,19)
+	bubble(1106,24,151,65,Color("3c5460"),settings)
+	pop("SETTINGS",1106,42,151,19)
 	bubble(407,18,466,103,OUT)
 	pop(("NEW   " if evolved else "")+NAMES[tier].to_upper(),407,25,466,32)
 	pop("FINAL EVOLUTION" if tier==15 else "%d MORE TO UNLOCK %s"%[5-total()%5,NAMES[tier+1].to_upper()],407,70,466,14,SUN)
@@ -609,10 +660,12 @@ func draw_lobby(shop):
 		bubble(453+j*76,102,70,5,ACCENT if tier==15 or j<total()%5 else BLUE,Callable(),2)
 	for i in 5:
 		var x=24+i*175
-		bubble(x,521,164,168,OUT,buy.bind(i))
+		bubble(x,521,164,168,Color("22292e"),buy.bind(i))
+		var stripe=Color(["ff7951","efc269","72bcd6","9fba92","df8c76"][i])
+		bubble(x+14,523,136,5,stripe,Callable(),2)
 		pop(PARTS[i].to_upper(),x,535,164,20)
 		pop(HINT[i],x,568,164,14,PAPER)
-		pop("LV %d / 15"%lv[i],x,594,164,13,SUN)
+		pop("LV %d / 15"%lv[i],x,594,164,13,stripe)
 		price_tag(i,x+9,620,146)
 	bubble(908,521,348,168,ACCENT,start)
 	pop("DRIVE",908,560,348,43)
@@ -634,6 +687,7 @@ func buy(i):
 		lv[i]+=1
 		evolved=unlocked()>old
 		build()
+		fx("confirmation_001",1.25 if evolved else 1.0)
 		save()
 		menu(mode=="shop")
 
@@ -642,6 +696,8 @@ func rank_effect(index):
 	return lv[[0,2,4,1,2,3,3,4,1,1,1,2,0,0,3][index]]/3.0
 
 func start():
+	close_calls=0
+	slick=0
 	launcher.show()
 	
 	world.show()
@@ -677,6 +733,7 @@ func start():
 	car.rotation=Vector3.ZERO
 	for a in hazards:
 		a[3]=false
+		a[4]=false
 		a[0].show()
 	mode="aim"
 	display()
@@ -701,6 +758,9 @@ func display():
 		meter=ui.get_child(-1)
 		meter.color=ACCENT
 
+
+	if mode=="run":
+		feedback=pop("",338,45,604,24,SUN)
 
 func resume_run():
 	mode="run"
@@ -734,7 +794,7 @@ func finish(d):
 	bubble(370,56,540,600,OUT)
 	pop("NEW RECORD!" if record else "RUN COMPLETE",370,81,540,40,SUN)
 	pop("%d m"%d,370,145,540,53)
-	pop("%d km/h peak    /    %d coins"%[peak,chain],370,231,540,20)
+	pop("%d km/h    /    %d coins    /    %d close passes"%[peak,chain,close_calls],370,231,540,20)
 	
 	pop("+%d CR"%reward,370,276,540,39,SUN)
 	big_action("PLAY AGAIN",359,GREEN,start)
@@ -754,6 +814,7 @@ func _physics_process(dt):
 		return
 	time+=dt
 	timer-=dt
+	slick=maxf(0,slick-dt)
 	var p=car.position
 	var axis=float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))-float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
 	steering=move_toward(steering,axis,dt*(19.0 if axis*steering<=0 else 9.0)*(1+.08*rank_effect(6)))
@@ -762,6 +823,7 @@ func _physics_process(dt):
 			pull=minf(12,pull+dt*9.5*(1+rank_effect(13)*.1)/(1+.075*pull))
 		elif pull>=1.6:
 			mode="run"
+			fx("launch")
 			display()
 		else:
 			pull=move_toward(pull,0,dt*10)
@@ -804,7 +866,7 @@ func _physics_process(dt):
 			var grip=58.0 if axis==0 else (45.0 if axis*v.x<0 else 29.0)
 			var response=23.0 if axis==0 else 14.0
 			lateral=clampf(((0.0 if axis==0 else speed*tan(angle))-v.x)*response,-grip*(1+.06*rank_effect(5)),grip*(1+.06*rank_effect(5)))
-			acc.x+=lateral
+			acc.x+=lateral*(.36 if slick>0 else 1.0)
 			acc.z+=2.35-rank_effect(2)*.26+absf(lateral)*.024
 			if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
 				acc.z+=8
@@ -849,13 +911,33 @@ func _physics_process(dt):
 		if a[1]==2:
 			obj.position.x=a[2]+sin(time*1.6+a[2])*2
 			obj.rotation.z=.24*sin(time*4)
-		if a[3] or absf(obj.global_position.z-p.z)>2.35:
+		var kind=a[1]
+		if kind==5:
+			obj.position.y=.81
+			obj.position.x=a[2]+2.25*sin(time*1.35+a[2])
+			obj.rotation.z=-obj.position.x/.82
+		var gap=obj.global_position.z-p.z
+		var reach=3.82 if kind==8 else 2.35
+		var width=[1.9,3.5,1.42,2.05,1.95,1.82,2.12,2.32,2.11,2.4][kind]
+		var clearance=absf(obj.position.x-p.x)-width
+		if not a[3] and not a[4] and gap>reach and gap<reach+2:
+			a[4]=true
+			if kind!=2 and clearance>=0 and clearance<.68 and speed>=25 and p.y<.5:
+				loot+=12
+				close_calls+=1
+				timer=.85
+				note="CLOSE PASS   +12 CR"
+				fx("click_001",1.7)
+		if a[3] or absf(gap)>reach:
 			continue
-		if absf(obj.position.x-p.x)<[1.9,3.5,1.42,2.05][a[1]] and p.y<1.6:
+		if clearance<0 and p.y<1.6:
 			a[3]=true
-			timer=1.2
-			note=["ROCK","FALLEN TREE","EMERGENCY BRAKE","BARRIER"][a[1]]
-			v.z*=lerpf([.64,.52,.36,.73][a[1]],1,rank_effect(7)*.08)
+			timer=.95
+			note=["ROCK","FALLEN TREE","EMERGENCY BRAKE","BARRIER","DRUMS","LOOSE TIRE","CARGO","OIL   /   LOW GRIP","VAN","CONES"][kind]
+			fx("impact" if kind not in [2,7] else "error_001")
+			if kind==7:
+				slick=.92
+			v.z*=lerpf([.64,.52,.36,.73,.77,.8,.69,.94,.46,.88][kind],1,rank_effect(7)*.08)
 			if a[1]==2:
 				obj.position.x=8.6
 			else:
@@ -921,6 +1003,7 @@ func route_tick(p,d):
 		if absf(gap)<1 and p.y<1.6:
 			n.hide()
 			chain+=1
+			fx("confirmation_001",1.32+.12*(chain%3))
 			loot+=3+roundi(rank_effect(9)*2)
 			if chain%3==0:
 				loot+=roundi(rank_effect(10)*6)
@@ -931,3 +1014,103 @@ func route_tick(p,d):
 
 
 
+
+var sound_on=true
+var motor=AudioStreamPlayer.new()
+var effects={}
+var slick=0.0
+var feedback:Label
+var close_calls=0
+var was_boosting=false
+
+func init_audio():
+	add_child(motor)
+	for name in ["click_001","confirmation_001","error_001","launch","boost","impact"]:
+		var player=AudioStreamPlayer.new()
+		add_child(player)
+		player.stream=load("res://audio/"+name+".wav")
+		player.volume_db=-10
+		player.max_polyphony=3
+		effects[name]=player
+	motor.stream=load("res://audio/motor.wav")
+	motor.stream.loop_mode=AudioStreamWAV.LOOP_FORWARD
+	motor.stream.loop_end=11025
+	motor.volume_db=-60
+	motor.play()
+	AudioServer.set_bus_mute(0,not sound_on)
+
+func fx(key,rate=1.0):
+	if sound_on:
+		effects[key].pitch_scale=rate
+		effects[key].play()
+
+func settings():
+	mode="settings"
+	wipe(ui)
+	bubble(370,114,540,484,OUT)
+	pop("SETTINGS",370,148,540,36)
+	big_action("SOUND     "+("ON" if sound_on else "OFF"),232,ACCENT if sound_on else BLUE,switch_audio)
+	big_action("BACK",342,BLUE,menu)
+	big_action("QUIT",452,BERRY,get_tree().quit)
+
+func switch_audio():
+	sound_on=not sound_on
+	AudioServer.set_bus_mute(0,not sound_on)
+	save()
+	fx("click_001")
+	settings()
+
+func _process(_dt):
+	if not is_instance_valid(motor) or not motor.is_inside_tree():
+		return
+	var moving=mode=="run"
+	var speed=clampf(-v.z/65.0,0,1)
+	motor.volume_db=(-24+speed*8) if moving else -70
+	motor.pitch_scale=.73+speed*1.45
+	var boosting=moving and flare>0
+	if boosting and not was_boosting:
+		fx("boost")
+	was_boosting=boosting
+	if moving and is_instance_valid(feedback):
+		feedback.text=note if timer>0 else ""
+		feedback.modulate.a=clampf(timer*4,0,1)
+
+func trim_car(c,roof):
+	var truck=tier in [2,5,9,13]
+	var racer=tier in [4,6,10,14,15]
+	var accent="f3d9a6" if tier%2 else "cedce1"
+	for s in [-1,1]:
+		for z in [-1.36,1.36]:
+			for j in 9:
+				var a=(j+.5)*PI/9
+				var r=radius+.075
+				box(body,Vector3(1.04*s,.39+sin(a)*r,z+cos(a)*r),Vector3(.25,.088,r*.38),"2b3038" if truck else c).rotation.x=a-PI/2
+		box(body,Vector3(s*.727,roof-.045,.02),Vector3(.062,.065,.87),accent)
+		box(body,Vector3(s*.793,(roof+.91)*.5,-.69),Vector3(.067,.07,sqrt(.49+pow(roof-.91,2))),c).rotation.x=-atan2(roof-.91,.7)
+		box(body,Vector3(.865*s,.73,-1.61),Vector3(.19,.035,.47),"202735").rotation.x=-.14
+		box(body,Vector3(.96*s,.53,-.42),Vector3(.032,.39,.035),"292c30")
+		box(body,Vector3(.982*s,.41,0),Vector3(.04,.053,1.82),accent)
+		for j in 3:
+			var lamp=box(body,Vector3(s*(.55+j*.151),.66,2.205),Vector3(.1,.127,.02),"ff3822")
+			lamp.material_override.emission_enabled=true
+			lamp.material_override.emission=Color("df2011")
+		for j in 2:
+			piece(body,Vector3(s*(.55+j*.165),.32,2.23),Vector3(.15,.21,.15),"b5bec1",4,Vector3(PI/2,0,0))
+			piece(body,Vector3(s*(.55+j*.165),.32,2.34),Vector3(.11,.02,.11),"101117",4,Vector3(PI/2,0,0))
+		if truck:
+			box(body,Vector3(s*.884,1,1.42),Vector3(.13,.35,1.37),c)
+			box(body,Vector3(s*.89,1.2,1.42),Vector3(.16,.065,1.37),"232829")
+			box(body,Vector3(s*1.1,.195,0),Vector3(.24,.09,1.62),"595f62")
+		elif racer:
+			if s==1:
+				shell([[.39,.72,.83,roof,.6],[1.08,.83,.8,1.04,.69],[1.96,.89,.73,.94,.71]],c)
+			box(body,Vector3(s*.94,.81,1.22),Vector3(.12,.21,1.17),"222730")
+		else:
+			box(body,Vector3(s*.18,roof+.039,0),Vector3(.136,.015,.805),accent)
+	if truck:
+		box(body,Vector3(0,.97,2.05),Vector3(1.75,.34,.12),c)
+		for i in 9:
+			box(body,Vector3((i-4)*.17,.92,1.41),Vector3(.155,.06,1.19),"30363d")
+	elif racer:
+		for i in 5:
+			box(body,Vector3(0,1.055-.014*i,1.16+i*.12),Vector3(1.07,.037,.064),"141a23")

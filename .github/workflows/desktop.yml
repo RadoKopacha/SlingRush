@@ -1,0 +1,44 @@
+name: SlingRush Desktop
+on:
+  push:
+    branches: [main]
+    paths: ['Rush/**', 'tests/**', '.github/workflows/desktop.yml']
+permissions:
+  contents: read
+jobs:
+  apk:
+    if: github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Godot 4.4.1 and Android templates
+        run: |
+          cd "$RUNNER_TEMP"
+          base=https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable
+          for f in SHA512-SUMS.txt Godot_v4.4.1-stable_linux.x86_64.zip Godot_v4.4.1-stable_export_templates.tpz; do
+            curl -fsSL --retry 3 "$base/$f" -o "$f"
+          done
+          grep -E ' ( |\*)Godot_v4.4.1-stable_(linux.x86_64.zip|export_templates.tpz)$' SHA512-SUMS.txt | sha512sum -c -
+          unzip -q *linux.x86_64.zip
+          mv Godot_v4.4.1-stable_linux.x86_64 godot
+          chmod +x godot
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          t="$HOME/.local/share/godot/export_templates/4.4.1.stable"
+          mkdir -p "$t" ~/.config/godot
+          unzip -jq *tpz 'templates/windows_*x86_64*.exe' -d "$t"
+      - name: Test and export
+        run: |
+          godot --headless --path Rush --import
+          godot --headless --path Rush --script "$PWD/tests/garage.gd" --quit-after 200 2>&1 | tee garage.log
+          grep -q GARAGE_PASS garage.log
+          if grep -E 'SCRIPT ERROR|ERROR:' garage.log; then exit 1; fi
+          godot --headless --path Rush --export-release "Windows Desktop" "$PWD/SlingRush.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SlingRush-Windows
+          path: SlingRush.exe
