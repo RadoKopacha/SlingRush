@@ -4,7 +4,7 @@ on:
     branches: [SlingRush-APK]
     paths: ['Rush/**', 'tests/**', '.github/workflows/android.yml']
 permissions:
-  contents: read
+  contents: write
 jobs:
   apk:
     if: github.ref_name == 'SlingRush-APK'
@@ -44,6 +44,9 @@ jobs:
       - name: Test and export
         run: |
           godot --headless --path Rush --import
+          godot --headless --path Rush --script "$PWD/tests/garage.gd" --quit-after 200 2>&1 | tee garage.log
+          grep -q GARAGE_PASS garage.log
+          if grep -E 'SCRIPT ERROR|ERROR:' garage.log; then exit 1; fi
           godot --headless --path Rush --script "$PWD/tests/mobile.gd" --quit-after 600 | tee test.log
           grep -q MOBILE_PASS test.log
           godot --headless --path Rush --export-debug Android "$PWD/SlingRush.apk"
@@ -53,6 +56,12 @@ jobs:
         with:
           name: SlingRush-APK
           path: SlingRush.apk
+      - name: Release Android build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "roadline-$GITHUB_RUN_NUMBER" SlingRush.apk --target "$GITHUB_SHA" --prerelease --title "SlingRush Roadline 1.1" --notes "Signed Android debug build with sound, new hazards and vehicle detailing. Separate install from Android preview 1, with separate progress."
+          gh release view "roadline-$GITHUB_RUN_NUMBER" --json assets --jq '.assets[].url'
       - name: Enable KVM
         run: sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
