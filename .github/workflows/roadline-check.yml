@@ -1,0 +1,44 @@
+name: Check Android release on Mesa
+on:
+  push:
+    branches: [SlingRush-APK]
+    paths: ['.github/workflows/roadline-check.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49993252557
+          name: SlingRush-APK
+      - name: Configure virtual display
+        run: |
+          sudo chmod 666 /dev/kvm
+          Xvfb :99 -screen 0 1280x720x24 -ac +extension GLX > /tmp/virtual-display.log 2>&1 &
+          sed -i '/adb install/a adb shell settings put secure immersive_mode_confirmations confirmed' tests/phone.sh
+          sed -i '/sleep 22/a adb shell input tap 860 353; sleep 2' tests/phone.sh
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          DISPLAY: ':99'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          ANDROID_EMULATOR_USE_SYSTEM_LIBS: '1'
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_5
+          emulator-options: -no-window -gpu host -no-snapshot -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash tests/phone.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phone-check
+          path: |
+            *.png
+            phone.log
