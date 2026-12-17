@@ -1,5 +1,8 @@
 config_version=5
 [application]
+config/icon="res://slingrush.png"
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0.055, 0.075, 0.09, 1)
 config/name="SlingRush"
 config/quit_on_go_back=false
 run/max_fps=60
@@ -18,3 +21,4 @@ renderer/rendering_method="gl_compatibility"
 
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
+

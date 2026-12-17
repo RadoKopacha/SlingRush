@@ -60,7 +60,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "roadline-$GITHUB_RUN_NUMBER" SlingRush.apk --target "$GITHUB_SHA" --prerelease --title "SlingRush Tour 1.2" --notes "Signed Android debug build. New garage, missions, traffic, weather, drift and suspension. Separate install and progress."
+          gh release create "roadline-$GITHUB_RUN_NUMBER" SlingRush.apk --target "$GITHUB_SHA" --prerelease --title "SlingRush Tour 1.2.1" --notes "Signed Android debug build. Custom launcher icon and no Godot splash. Separate install and progress."
           gh release view "roadline-$GITHUB_RUN_NUMBER" --json assets --jq '.assets[].url'
       - name: Configure virtual display
         run: |
