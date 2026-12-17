@@ -12,9 +12,19 @@ adb install -r SlingRush.apk
 adb shell wm size 720x1280
 adb shell wm density 280
 adb logcat -c
-adb shell monkey -p com.radokopacha.slingrush.tour15 -c android.intent.category.LAUNCHER 1
+adb shell monkey -p com.radokopacha.slingrush.tour16 -c android.intent.category.LAUNCHER 1
 sleep 22
 adb exec-out screencap -p > home.png
+adb shell input tap 980 56
+sleep 2
+adb exec-out screencap -p > missions.png
+adb shell input tap 1080 90
+sleep 2
+adb shell input tap 600 56
+sleep 2
+adb exec-out screencap -p > wallet.png
+adb shell input tap 1080 90
+sleep 2
 adb shell input tap 1160 60
 sleep 2
 adb shell input tap 640 245
@@ -34,7 +44,7 @@ adb exec-out screencap -p > paused.png
 adb shell input tap 650 300
 sleep 1
 adb exec-out screencap -p > road.png
-adb shell pidof com.radokopacha.slingrush.tour15
+adb shell pidof com.radokopacha.slingrush.tour16
 wait_for 'SR_INPUT boost'
 wait_for 'SR_WHEEL_TURN'
 if adb logcat -d | grep -E 'SCRIPT ERROR|FATAL EXCEPTION|Fatal signal'; then exit 1; fi

@@ -36,18 +36,20 @@ func test():
 			g._physics_process(1./120)
 		assert(absf(g.v.x)<.1)
 		g.menu()
+	g.generate_section(4)
+	g.generate_section(5)
 	for level in [0,15]:
 		g.lv[0]=level
 		for seed_id in 50:
 			g.run_seed=seed_id
 			g.hazards.clear()
 			var prev=0
-			for id in 4:
+			for id in 6:
 				g.spawn_hazards(id)
-			assert(g.hazards.size()==(7 if level==0 else 6))
+			assert(g.hazards.size()==(18 if level==0 else 15))
 			for h in g.hazards:
 				var dist=-h[0].position.z
-				assert(dist-prev>=39 and dist>=63)
+				assert(dist-prev>=26 and dist>=63)
 				prev=dist
 				h[0].queue_free()
 			g.hazards.clear()
