@@ -66,7 +66,7 @@ func capture(e):
 	# Track angular deltas across the seam. A grab on the hub uses horizontal drag.
 	var delta_angle=0.
 	if horizontal:
-		delta_angle=(offset.x-last.x)*LOCK/128.
+		delta_angle=(offset.x-last.x)*LOCK/110.
 	elif offset.length()>36 and last.length()>36:
 		delta_angle=last.angle_to(offset)
 	last=offset
@@ -78,5 +78,7 @@ func capture(e):
 
 func axis(dt):
 	if owner_id==-1:
-		rotation=move_toward(rotation,0.,dt*13.)
-	return signf(rotation)*maxf(0.,absf(rotation)-.035)/(LOCK-.035)
+		rotation*=exp(-31.*dt)
+		if absf(rotation)<.022:
+			rotation=0.
+	return signf(rotation)*maxf(0.,absf(rotation)-.018)/(LOCK-.018)
