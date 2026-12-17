@@ -527,9 +527,9 @@ func spawn_hazards(id):
 	var rng=RandomNumberGenerator.new()
 	rng.seed=hash(Vector2i(run_seed,k))
 	# Keep the approach clear and allow a full lane change between rows.
-	var spacing=75 if k==0 or lv[0]>=8 else 50
-	for i in range(0,300,spacing):
-		var distance=base+i+spacing-9+rng.randi_range(-3,3)
+	var rows=[66,121,176,231,286] if k==0 or lv[0]>=8 else [29,72,115,158,201,244,287]
+	for row in rows:
+		var distance=base+row+rng.randi_range(-2,2)
 		var x=[-4.7,0.,4.7][rng.randi_range(0,2)]
 		var kind=rng.randi_range(0,9)
 		if distance<100:
@@ -604,7 +604,7 @@ func menu(shop=false):
 	for wheel in wheels:
 		wheel.get_parent().rotation.y=0
 	cam.fov=68 if shop else 54
-	cam.h_offset=0
+	cam.h_offset=-1.52
 	cam.position=Vector3(0,2.6,11.9)
 	cam.look_at(Vector3(0,-.53 if shop else .19,6))
 	car.rotation.y=-.95+.13*sin(showroom*.65)
@@ -670,46 +670,59 @@ func pop(txt,x,y,w,sz,col=Color.WHITE,stroke=7):
 	l.size.x=w
 	return l
 
+func slant(x,y,w,h,lean,color):
+	var shape=Polygon2D.new()
+	shape.polygon=PackedVector2Array([Vector2(x,y),Vector2(x+w,y),Vector2(x+w-lean,y+h),Vector2(x-lean,y+h)])
+	shape.color=color
+	ui.add_child(shape)
+	return shape
+
 func draw_lobby(_shop):
-	var navy=Color("142332")
-	var teal=Color("286268")
-	var cream=Color("fff1d2")
-	bubble(20,18,1240,82,navy)
-	pop("SLING",38,35,114,32,cream)
-	pop("RUSH",145,35,102,32,ACCENT)
-	pop("BEST   %d m"%best,280,42,224,22,PAPER)
-	pop("%d CR"%cash,523,38,227,27,SUN)
-	for item in [["GARAGE",garage],["TOUR LOG",journal],["SETTINGS",settings]]:
-		var x=765+["GARAGE","TOUR LOG","SETTINGS"].find(item[0])*162
-		bubble(x,30,152,56,teal if x==765 else Color("304255"),item[1])
-		pop(item[0],x,45,152,18)
-	bubble(26,139,312,147,navy)
-	pop("CLASS  %02d   /   16"%(tier+1),39,155,286,16,SUN)
-	pop(NAMES[tier].to_upper(),33,179,298,31,cream)
+	var ink=Color("191d20")
+	var bone=Color("fff0ce")
+	var red=Color("fa5029")
+	var gold=Color("ffbb41")
+	slant(0,0,456,502,124,ink)
+	slant(456,0,14,502,124,red)
+	slant(476,0,5,502,124,bone)
+	for i in 3:
+		slant(42+i*17,35,11,20,7,red)
+	pop("SLINGRUSH   /   TOUR",100,32,220,17,bone)
+	for row in 2:
+		var title=pop(["SLING","RUSH"][row],22,51+row*79,338,85,bone if row==0 else red)
+		title.get_theme_font("font").font_italic=true
+		title.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
+	slant(32,249,305,2,0,Color("535658"))
+	pop("CLASS  %02d   /   16"%(tier+1),31,270,265,16,gold).horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
+	pop(NAMES[tier].to_upper(),30,297,298,31,bone).horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	for j in 5:
-		bubble(48+j*55,228,49,6,ACCENT if tier==15 or j<total()%5 else BLUE,Callable(),2)
-	pop("FINAL EVOLUTION" if tier==15 else "%d upgrades to %s"%[5-total()%5,NAMES[tier+1]],30,245,304,16,PAPER)
-	bubble(0,501,1280,222,navy,Callable(),0)
+		slant(36+j*57,353,50,9,4,red if tier==15 or j<total()%5 else BLUE)
+	pop("FINAL EVOLUTION" if tier==15 else "%d upgrades to %s"%[5-total()%5,NAMES[tier+1]],31,377,312,17,PAPER).horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
+	pop("BEST    %d m"%best,31,432,296,22,bone).horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
+	bubble(506,24,213,64,ink)
+	pop("%d CR"%cash,506,38,213,24,gold)
+	for i in 3:
+		var x=743+i*173
+		bubble(x,24,161,64,ink,[garage,journal,settings][i])
+		pop(["GARAGE","TOUR LOG","SETTINGS"][i],x,43,161,18,bone)
+	slant(0,500,1280,220,0,ink)
+	slant(0,500,1280,4,0,bone)
 	for i in 5:
-		var x=18+i*177
-		var available=lv[i]<15 and cash>=price(i)
-		bubble(x,521,165,178,Color("28494f") if available else Color("233447"),buy.bind(i))
-		pop(PARTS[i].to_upper(),x,535,165,21,cream)
-		pop(HINT[i],x,566,165,15,Color("bed1d9"))
-		pop("LEVEL  %d / 15"%lv[i],x,594,165,14,SUN)
-		bubble(x+13,621,139,4,BLUE,Callable(),2)
-		if lv[i]>0:
-			bubble(x+13,621,139*lv[i]/15.,4,SUN,Callable(),2)
-		price_tag(i,x+10,633,145)
-	bubble(911,521,349,178,Color("e95423"),start)
-	pop("DRIVE   ›",911,559,349,44)
-	pop("HOLD   /   RELEASE TO GO",911,632,349,16,cream)
-
-func price_tag(i,x,y,w):
-	var cost=price(i)
-	bubble(x,y,w,56,PAPER if cash>=cost and lv[i]<15 else BLUE,Callable(),8)
-	pop("MAX" if lv[i]==15 else "%d CR"%cost,x,y+13,w,21,OUT if cash>=cost and lv[i]<15 else PAPER)
-
+		var x=16+i*177
+		var ready=lv[i]<15 and cash>=price(i)
+		bubble(x,521,165,180,Color("34383a"),buy.bind(i))
+		pop(PARTS[i].to_upper(),x,536,165,21,bone)
+		pop(HINT[i],x,566,165,15,Color("ced3d5"))
+		pop("LEVEL  %d / 15"%lv[i],x,594,165,14,gold)
+		for j in 15:
+			slant(x+16+j*9,621,7,6,2,gold if j<lv[i] else Color("626567"))
+		bubble(x+10,638,145,51,bone if ready else BLUE,Callable(),7)
+		pop("MAX" if lv[i]==15 else "%d CR"%price(i),x,649,165,20,ink if ready else PAPER)
+	bubble(912,521,351,180,red,start)
+	for j in 3:
+		slant(1181+j*23,521,14,180,64,Color("de3e21"))
+	pop("DRIVE",929,556,274,49,bone)
+	pop("HOLD   /   RELEASE TO GO",922,633,303,16,bone)
 
 func price(i):
 	return 50+lv[i]*18+unlocked()*17
@@ -732,6 +745,7 @@ func rank_effect(index):
 func start():
 	reset_run()
 	close_calls=0
+	clean=0
 	slick=0
 	launcher.show()
 	
@@ -894,6 +908,7 @@ func display():
 			dial=preload("res://wheel.gd").new()
 			ui.add_child(dial)
 		feedback=pop("",338,45,604,24,SUN)
+		clean_label=pop("",1010,165,244,16,PAPER)
 
 func resume_run():
 	mode="run"
@@ -1088,6 +1103,8 @@ func _physics_process(dt):
 				timer=.85
 				note="CLOSE PASS   +12 CR"
 				fx("click_001",1.7)
+			if mode=="run" and kind!=2:
+				clean_pass()
 		if a[3] or absf(gap)>reach:
 			continue
 		if clearance<0 and p.y<1.6:
@@ -1190,6 +1207,8 @@ var effects={}
 var slick=0.0
 var feedback:Label
 var close_calls=0
+var clean=0
+var clean_label:Label
 var was_boosting=false
 
 func init_audio():
@@ -1248,6 +1267,7 @@ func _process(_dt):
 		fx("boost")
 	was_boosting=boosting
 	if moving and is_instance_valid(feedback):
+		clean_label.text="CLEAN   %d / 3"%[clean%3]
 		feedback.text=note if timer>0 else ""
 		feedback.modulate.a=clampf(timer*4,0,1)
 
@@ -1342,6 +1362,7 @@ func apply_quality():
 	rain.amount=[60,180,360][profile.quality]
 
 func garage():
+	cam.h_offset=0
 	mode="garage"
 	wipe(ui)
 	pop("CUSTOM SHOP",340,42,600,36)
@@ -1465,6 +1486,7 @@ func fragment(pos,velocity,col,size,life,smoke=false):
 	sparks.append([m,velocity,life,smoke])
 
 func crash(obj,kind):
+	clean=0
 	shake=.19
 	rumble(65)
 	if kind in [2,7]:
@@ -1620,3 +1642,13 @@ func traffic_tick(dt,p,d):
 
 func band_energy(extension):
 	return .5*extension*extension+.0009*pow(extension,4)
+
+
+func clean_pass():
+	clean+=1
+	if clean%3==0:
+		loot+=20
+		fuel+=.4
+		timer=1.15
+		note="CLEAN RUN   /   +20 CR   +0.4 s BOOST"
+		fx("confirmation_001",1.65)

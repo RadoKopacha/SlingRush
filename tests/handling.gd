@@ -44,13 +44,22 @@ func test():
 			var prev=0
 			for id in 4:
 				g.spawn_hazards(id)
+			assert(g.hazards.size()==(7 if level==0 else 6))
 			for h in g.hazards:
 				var dist=-h[0].position.z
-				assert(dist-prev>=44 and dist>=63)
+				assert(dist-prev>=39 and dist>=63)
 				prev=dist
 				h[0].queue_free()
 			g.hazards.clear()
 			await process_frame
+	g.clean=0
+	var credits=g.loot
+	var boost=g.fuel
+	for j in 3:
+		g.clean_pass()
+	assert(g.loot==credits+20 and is_equal_approx(g.fuel,boost+.4))
+	g.crash(g.car,7)
+	assert(g.clean==0)
 	print("HANDLING_PASS")
 	g.queue_free()
 	await create_timer(.5).timeout
