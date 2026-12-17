@@ -43,6 +43,12 @@ func box(parent,pos,size,col,mesh=null):
 	return m
 
 func wipe(n):
+	if n==ui:
+		if is_instance_valid(menu_tween):
+			menu_tween.kill()
+		ui.offset=Vector2.ZERO
+		if mode not in ["run","aim"]:
+			animate_menu.call_deferred()
 	for child in n.get_children():
 		n.remove_child(child)
 		child.queue_free()
@@ -55,6 +61,9 @@ func _ready():
 		cash=cfg.get_value("game","cash",100)
 		best=cfg.get_value("game","best",0)
 		lv=cfg.get_value("game","levels",lv)
+	if not profile.has("sensitivity"):
+		profile.sensitivity=[75,100,120][clampi(int(profile.feel),0,2)]
+	profile.sensitivity=clampi(int(profile.sensitivity),50,150)
 	normalize_levels()
 	
 	init_audio()
@@ -453,7 +462,7 @@ var cursor=-1
 
 func blend(d):
 	var edge=maxi(1,floori((d+150)/300.0))
-	return Vector2(edge-1,smoothstep(-85.0,85.0,d-edge*300.0))
+	return Vector2(edge-1,smoothstep(-110.0,110.0,d-edge*300.0))
 
 func shade(colors,mix):
 	var index=int(mix.x)%5
@@ -526,19 +535,13 @@ func spawn_hazards(id):
 	var base=k*300
 	var rng=RandomNumberGenerator.new()
 	rng.seed=hash(Vector2i(run_seed,k))
-	# Keep the approach clear and allow a full lane change between rows.
-	# 18 rows per 600 m at normal speed, 15 at high sling levels.
-	var rows=[66,98,130,162,194,226,258,290]
-	if k>0 and lv[0]<8:
-		rows=[20,50,80,110,140,170,200,230,260,290] if k%2 else [28,65,102,139,176,213,250,287]
-	elif k%2:
-		rows=[29,72,115,158,201,244,287]
-	elif k>0:
-		rows=[28,65,102,139,176,213,250,287]
+	var rows=hazard_rows(k)
 	for row in rows:
 		var distance=base+row+rng.randi_range(-2,2)
 		var x=[-4.7,0.,4.7][rng.randi_range(0,2)]
 		var kind=rng.randi_range(0,9)
+		if k>=3 and rng.randf()<minf(.30,(k-2)*.035):
+			kind=[0,1,5,8][rng.randi_range(0,3)]
 		if distance<100:
 			kind=[4,6,9][rng.randi_range(0,2)]
 			x=4.7 if rng.randf()>.5 else -4.7
@@ -549,7 +552,7 @@ func spawn_hazards(id):
 		var n=Node3D.new()
 		sections[id].add_child(n)
 		n.position=Vector3(x,0,origin_m-distance)
-		hazards.append([n,kind,x,false,false])
+		hazards.append([n,kind,x,false,false,999.0])
 		obstacle(n,kind)
 
 func label(txt,x,y,sz,col=Color.WHITE):
@@ -599,7 +602,8 @@ func menu(shop=false):
 		jet.hide()
 	mode="shop" if shop else "home"
 	wipe(ui)
-	origin_m=0
+	if origin_m!=0 or cursor!=0:
+		reset_route()
 	stream(0.0)
 	car.position=Vector3(0,0,6)
 	car.rotation=Vector3.ZERO
@@ -763,17 +767,11 @@ func start():
 	env.fog_enabled=true
 	evolved=false
 	run_seed=randi()
-	for a in hazards:
-		a[0].queue_free()
-	hazards.clear()
-	for id in sections:
-		spawn_hazards(id)
+	reset_route()
 	loot=0
 	chain=0
 	peak=0
 	flare=0
-	for item in pickups:
-		item[0].show()
 	for jet in jets:
 		jet.hide()
 	origin_m=0
@@ -786,7 +784,7 @@ func start():
 	body.position.y=radius-.39
 	pull=0
 	timer=0
-	fuel=1.5+rank_effect(1)*.45
+	fuel=nitro_capacity()
 	v=Vector3.ZERO
 	car.position=Vector3.ZERO
 	car.rotation=Vector3.ZERO
@@ -801,22 +799,32 @@ func display():
 	dial=null
 	wipe(ui)
 	if mode=="aim":
-		bubble(404,596,472,94,OUT)
-		status=pop("POWER    0%",404,605,472,28)
+		bubble(404,559,472,131,OUT)
+		status=pop("POWER    0%",404,567,472,27)
+		pop("Release in the green zone for +12% launch speed",410,614,460,16,PAPER)
 		panel(432,658,416,10)
 		ui.get_child(-1).color=BLUE
 		panel(432,658,0,10)
 		meter=ui.get_child(-1)
 		meter.color=ACCENT
+		panel(432+416*PERFECT_MIN,656,416*(PERFECT_MAX-PERFECT_MIN),14)
+		ui.get_child(-1).color=Color("78eab2")
+		launch_marker=ColorRect.new()
+		launch_marker.position=Vector2(432,652)
+		launch_marker.size=Vector2(3,22)
+		launch_marker.color=PAPER
+		launch_marker.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		ui.add_child(launch_marker)
 	else:
 		bubble(1008,24,248,134,OUT)
 		hud=pop("",1008,34,248,36)
-		status=pop("",1008,87,248,23,SUN)
+		status=pop("",1008,77,248,23,SUN)
 		panel(1032,133,200,6)
 		ui.get_child(-1).color=BLUE
 		panel(1032,133,200,6)
 		meter=ui.get_child(-1)
-		meter.color=ACCENT
+		meter.color=Color("55e4fa")
+		nitro_label=pop("NITRO",1016,108,232,15,Color("79eafa"))
 
 
 	if mode=="run":
@@ -825,6 +833,13 @@ func display():
 			ui.add_child(dial)
 		feedback=pop("",338,45,604,24,SUN)
 		clean_label=pop("",1010,165,244,16,PAPER)
+		run_credits=pop("",1010,190,244,20,GOLD)
+		biome_label=pop("",340,79,600,18,PAPER)
+		pop("W  NITRO     S  BRAKE     ESC  PAUSE",380,675,520,16,PAPER)
+		speed_overlay=Node2D.new()
+		ui.add_child(speed_overlay)
+		ui.move_child(speed_overlay,0)
+		speed_overlay.draw.connect(draw_speed_effects)
 
 func resume_run():
 	mode="run"
@@ -896,12 +911,18 @@ func _physics_process(dt):
 		var analog=dial.axis(dt)
 		if axis==0:
 			axis=analog
-	steering=move_toward(steering,axis,dt*(32.0 if axis*steering<=0 else 19.0)*(1+.08*rank_effect(6)))
+	steering=move_toward(steering,axis,dt*(32.0 if axis*steering<=0 else 19.0)*(1+.08*rank_effect(6))*steer_sensitivity())
 	if mode=="aim":
 		if Input.is_key_pressed(KEY_SPACE) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 			pull=minf(12,pull+dt*9.5*(1+rank_effect(13)*.1)/(1+.075*pull))
 		elif pull>=1.6:
 			mode="run"
+			perfect_launch=perfect_power(launch_power(pull))
+			launch_multiplier=1.2544 if perfect_launch else 1.0
+			if perfect_launch:
+				note="PERFECT LAUNCH   +12% SPEED"
+				timer=1.65
+				fx("confirmation_001",1.3)
 			shake=.17*pull/12.
 			rumble(int(18+pull*3))
 			fx("launch",.82+pull*.024)
@@ -928,20 +949,18 @@ func _physics_process(dt):
 			var width=1.0/sqrt(1+stretch*.29)
 			b.scale=Vector3(width,width,delta.length())
 			var rate=-v.dot(delta.normalized())
-			var k=10500.+rank_effect(0)*2180.
+			var k=(10500.+rank_effect(0)*2180.)*launch_multiplier
 			if stretch>0:
 				force+=delta.normalized()*maxf(0,k*stretch*(1.+.0036*stretch*stretch)+355.*rate)
 	if mode=="aim":
-		# Speed scales with the square root of the elastic potential.
-		var rest=Vector2(2.92,.47).length()
-		var travel=Vector2(rest,pull).length()-2.86
-		var full=Vector2(rest,12.).length()-2.86
-		var initial_stretch=rest-2.86
-		var power=sqrt(clampf((band_energy(travel)-band_energy(initial_stretch))/(band_energy(full)-band_energy(initial_stretch)),0,1))
+		var power=launch_power(pull)
 		meter.size.x=416*power
-		status.text="POWER    %d%%"%floori(power*100)
+		meter.color=Color("78eab2") if perfect_power(power) else ACCENT
+		launch_marker.position.x=431+416*power
+		status.text=("RELEASE NOW   " if perfect_power(power) else "POWER    ")+"%d%%"%floori(power*100)
+
 	var speed=maxf(0,-v.z)
-	var side_speed=steering*[9.,12.,14.5][profile.feel]*(1.+.035*rank_effect(6))
+	var side_speed=steering*12.*steer_sensitivity()*(1.+.035*rank_effect(6))
 	var angle=atan2(side_speed,maxf(speed,15.))
 	for wheel in wheels:
 		wheel.get_parent().rotation.y=-angle if wheel.get_parent().position.z<0 else 0
@@ -963,14 +982,14 @@ func _physics_process(dt):
 				acc.z+=8
 		if not attached and not grounded:
 			acc.x+=clampf((side_speed-v.x)*8.,-28.,28.)
-		if not attached and fuel>0 and Input.is_key_pressed(KEY_W):
-			acc.z-=10.7+rank_effect(4)*1.2
+		if not attached and fuel>0 and (Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_SHIFT)):
+			acc.z-=14.2+rank_effect(4)*1.45
 			fuel=maxf(0,fuel-dt)
 			flare=.09
 		flare-=dt
 		for jet in jets:
 			jet.visible=flare>0
-			jet.scale.z=(1+rank_effect(1)*.16)*(.96+.19*sin(time*51))
+			jet.scale.z=(1+rank_effect(1)*.16)*(1.1+.24*sin(time*51))
 		v+=acc*dt
 		p+=v*dt
 		if p.y<0:
@@ -994,6 +1013,8 @@ func _physics_process(dt):
 		origin_m+=3000
 		for child in trail.get_children():
 			child.position.z+=3000
+		for entry in coin_flights:
+			entry[1].z+=3000
 		p.z+=3000
 		for chunk in sections.values():
 			chunk.position.z+=3000
@@ -1013,19 +1034,19 @@ func _physics_process(dt):
 		var reach=3.82 if kind==8 else 2.35
 		var width=[1.9,3.5,1.42,2.05,1.95,1.82,2.12,2.32,2.11,2.4][kind]
 		var clearance=absf(obj.position.x-p.x)-(width-.17)
-		if not a[3] and not a[4] and gap>reach and gap<reach+2:
-			a[4]=true
-			if kind!=2 and clearance>=0 and clearance<.68 and speed>=25 and p.y<.5:
-				loot+=12
-				close_calls+=1
-				timer=.85
-				note="CLOSE PASS   +12 CR"
-				fx("click_001",1.7)
-			if mode=="run" and kind!=2:
-				clean_pass()
+		if mode=="run" and not a[3] and not a[4]:
+			if absf(gap)<=reach and speed>=12 and p.y<.5:
+				a[5]=minf(a[5],clearance)
+			if gap>reach:
+				a[4]=true
+				if kind!=2 and a[5]!=999.0:
+					if a[5]>=0 and a[5]<.85:
+						award_near_miss()
+					clean_pass()
+
 		if a[3] or absf(gap)>reach:
 			continue
-		if clearance<0 and p.y<1.6:
+		if mode=="run" and clearance<0 and p.y<1.6:
 			a[3]=true
 			timer=.95
 			note=["ROCK","FALLEN TREE","EMERGENCY BRAKE","BARRIER","DRUMS","LOOSE TIRE","CARGO","OIL   /   LOW GRIP","VAN","CONES"][kind]
@@ -1052,7 +1073,9 @@ func _physics_process(dt):
 	if mode=="run":
 		hud.text="%d km/h"%roundi(maxf(0,-v.z)*3.6)
 		status.text="%d m"%d
-		meter.size.x=200*clampf(fuel/(1.5+rank_effect(1)*.45),0,1)
+		meter.size.x=200*clampf(fuel/nitro_capacity(),0,1)
+		if is_instance_valid(nitro_label):
+			nitro_label.text="NITRO  %.1fs"%fuel
 	if mode=="run" and not attached and v.z>=-.8:
 		finish(d)
 
@@ -1095,22 +1118,29 @@ func route_tick(p,d):
 	for item in pickups:
 		var n=item[0]
 		var gap=n.global_position.z-p.z
-		if not n.visible or gap>4 or gap< -85:
+		if item[1] or gap>6 or gap< -85:
 			continue
-		n.rotation.y=time*2.8+n.position.z*.15
-		n.position.y=1+.14*sin(time*4+n.position.z)
-		if absf(n.position.x-p.x)>1.4+1.2:
+		n.rotation.y=time*4.2+n.position.z*.15
+		n.position.y=1+.18*sin(time*5+n.position.z)
+		if absf(n.position.x-p.x)>2.6:
 			continue
-		if absf(gap)<1 and p.y<1.6:
+		if absf(gap)<1.2 and p.y<1.6:
+			item[1]=true
+			var gold_coin=n.duplicate()
+			trail.add_child(gold_coin)
+			gold_coin.global_transform=n.global_transform
+			coin_flights.append([gold_coin,gold_coin.global_position,0.0])
 			n.hide()
 			chain+=1
 			fx("confirmation_001",1.32+.12*(chain%3))
 			loot+=3+roundi(rank_effect(9)*2)
+			coin_pulse=.24
 			if chain%3==0:
 				loot+=roundi(rank_effect(10)*6)
-				fuel+=.25+rank_effect(11)*.05
+				refill_nitro(.25+rank_effect(11)*.05)
 				timer=.75
-				note="COIN STREAK    +%.2f s BOOST"%(.25+rank_effect(11)*.05)
+				note="COIN STREAK   /   NITRO REFILL"
+
 
 
 
@@ -1141,6 +1171,8 @@ func init_audio():
 	motor.volume_db=-60
 	motor.play()
 	AudioServer.set_bus_mute(0,not sound_on)
+	init_polish_audio()
+	effects["launch"].stream=enhanced_launch_sound()
 
 func fx(key,rate=1.0):
 	if sound_on:
@@ -1154,7 +1186,20 @@ func settings():
 	pop("SETTINGS",300,78,680,34)
 	option("Sound    "+("ON" if sound_on else "OFF"),356,139,568,switch_audio)
 	option("Controls    "+("Wheel + keys" if profile.wheel else "Keyboard"),356,215,568,change.bind("wheel",2),Color("286268"))
-	option("Sensitivity    "+["Soft","Standard","Quick"][profile.feel],356,291,568,change.bind("feel",3))
+	bubble(356,291,568,64,BLUE)
+	var readout=pop("Steering    %d%%"%profile.sensitivity,356,292,568,17)
+	var slider=HSlider.new()
+	ui.add_child(slider)
+	slider.position=Vector2(390,326)
+	slider.size=Vector2(500,24)
+	slider.min_value=50
+	slider.max_value=150
+	slider.step=5
+	slider.value=profile.sensitivity
+	slider.value_changed.connect(func(value): 
+		profile.sensitivity=int(value)
+		readout.text="Steering    %d%%"%int(value)
+		save())
 	option("Graphics    "+["Battery","Balanced","High"][profile.quality],356,367,568,change.bind("quality",3))
 	option("Haptics    "+("ON" if profile.buzz else "OFF"),356,443,568,change.bind("buzz",2))
 	option("BACK",356,535,270,menu,ACCENT)
@@ -1173,10 +1218,16 @@ func _process(_dt):
 	var moving=mode=="run"
 	var speed=clampf(-v.z/65.0,0,1)
 	motor.volume_db=(-24+speed*8) if moving else -70
-	var rpm=.62+speed*1.12+fmod(speed*3.,1.)*.32
-	motor.pitch_scale=rpm*(.94+.012*tier)
-	engine_layer.pitch_scale=rpm
-	engine_layer.volume_db=-23+speed*6 if moving else -70
+	var rpm=.55+speed*1.34+.16*sin(speed*TAU*2.7)+(0.18 if flare>0 else 0.)
+	var ease=1.-exp(-_dt*10.)
+	motor.pitch_scale=lerpf(motor.pitch_scale,rpm*(.94+.012*tier),ease)
+	engine_layer.pitch_scale=lerpf(engine_layer.pitch_scale,rpm,ease)
+	engine_layer.volume_db=lerpf(engine_layer.volume_db,-22+speed*9 if moving else -70,ease)
+	wind_audio.volume_db=lerpf(wind_audio.volume_db,-43+speed*23 if moving else -70,ease)
+	wind_audio.pitch_scale=.72+speed*.65
+	var charge=launch_power(pull) if mode=="aim" else 0.0
+	tension_audio.volume_db=lerpf(tension_audio.volume_db,-36+charge*20 if charge>.01 else -70,ease)
+	tension_audio.pitch_scale=.55+charge*1.65
 	var boosting=moving and flare>0
 	if boosting and not was_boosting:
 		fx("boost")
@@ -1185,6 +1236,16 @@ func _process(_dt):
 		clean_label.text="CLEAN   %d / 3"%[clean%3]
 		feedback.text=note if timer>0 else ""
 		feedback.modulate.a=clampf(timer*4,0,1)
+		if is_instance_valid(run_credits):
+			coin_pulse=maxf(0,coin_pulse-_dt)
+			run_credits.text="+%d CR"%loot
+			run_credits.pivot_offset=run_credits.size*.5
+			run_credits.scale=Vector2.ONE*(1.+coin_pulse*.65)
+		if is_instance_valid(biome_label):
+			biome_label.text=ZONES[posmod(zone,5)]
+			biome_label.modulate.a=.72+.28*zone_fade
+		if is_instance_valid(speed_overlay):
+			speed_overlay.queue_redraw()
 
 func trim_car(c,roof):
 	var truck=tier in [2,5,9,13]
@@ -1416,11 +1477,11 @@ func setup_tour():
 func tune():
 	var data=PackedByteArray()
 	data.resize(22050)
-	var base=26+2*tier
+	var base=24+2*tier
 	for i in 11025:
 		var t=TAU*i/11025.
 		var phase=base*t+.12*sin(3*t)
-		var pulse=.47*sin(phase)+.23*sin(phase*2)+.17*sin(phase*(3+tier%4))+.09*sin(phase*6+tier)
+		var pulse=.50*sin(phase)+.22*sin(phase*2)+.14*sin(phase*(3+tier%4))+.08*sin(phase*5+tier)+.06*sin(phase*8)*(.5+.5*sin(phase*2))
 		data.encode_s16(i*2,int(30000*pulse))
 	var sound=AudioStreamWAV.new()
 	sound.format=AudioStreamWAV.FORMAT_16_BITS
@@ -1437,6 +1498,15 @@ func reset_run():
 	if damage:
 		build()
 	damage=0
+	body.rotation.y=0
+	perfect_launch=false
+	launch_multiplier=1.0
+	coin_flights.clear()
+	coin_pulse=0.0
+	crash_flash=0.0
+	zone_fade=0.0
+	last_zone=-1
+	weather_time=0.0
 	springs.fill(0.)
 	rates.fill(0.)
 	for wheel in wheels:
@@ -1462,7 +1532,7 @@ func rumble(ms):
 		Input.vibrate_handheld(ms)
 
 func fragment(pos,velocity,col,size,life,smoke=false):
-	if sparks.size()>=48:
+	if sparks.size()>=[42,64,92][profile.quality]:
 		return
 	var m=box(trail,pos,size,col,geometry(1) if smoke else null)
 	if smoke:
@@ -1472,7 +1542,8 @@ func fragment(pos,velocity,col,size,life,smoke=false):
 
 func crash(obj,kind):
 	clean=0
-	shake=.19
+	shake=.28
+	crash_flash=.30
 	rumble(65)
 	if kind in [2,7]:
 		return
@@ -1481,7 +1552,19 @@ func crash(obj,kind):
 		part.hide()
 		fragment(part.global_position,Vector3(randf_range(-4,4),5,-6),part.material_override.albedo_color,part.mesh.size,1.3)
 		damage+=1
-		body.rotation.y=.018*damage
+		body.rotation.y=.025*damage
+		var side=signf(obj.global_position.x-car.position.x)
+		if side==0:
+			side=1.
+		for i in 3:
+			var scuff=box(body,Vector3(side*.982,.46+i*.077,1.05-.23*i),Vector3(.026,.043,.48),"302d2d")
+			scuff.rotation.x=.25
+		var dent=box(body,Vector3(side*.93,.48,1.60),Vector3(.14,.20,.64),"45404a")
+		dent.rotation.z=side*.16
+		for i in 6:
+			fragment(obj.global_position+Vector3.UP*.65,Vector3(randf_range(-6,6),randf_range(2,7),randf_range(-8,6)),["ffd079","ff6025"][i%2],Vector3(.075,.08,.28),.36+randf()*.18)
+		for i in 3:
+			fragment(obj.global_position+Vector3.UP*.42,Vector3(randf_range(-1,1),2,0),"716b65",Vector3.ONE*.45,.68,true)
 	if kind in [1,3,4,6,9]:
 		for i in 9:
 			fragment(obj.global_position+Vector3.UP,Vector3(randf_range(-7,7),randf_range(2,8),randf_range(-13,-3)),["d49254","ff6b25","f4dfbb"][i%3],Vector3(.21,.22,.59),1.1)
@@ -1517,14 +1600,28 @@ func effects_tick(dt,p):
 			continue
 		m.position+=a[1]*dt
 		if a[3]:
-			m.scale+=Vector3.ONE*dt*1.7
-			m.material_override.albedo_color.a=a[2]*.63
+			m.scale+=Vector3.ONE*dt*1.4
+			m.material_override.albedo_color.a=clampf(a[2]*.58,0,.62)
 		else:
 			a[1].y-=15*dt
 			m.rotate_x(9*dt)
-	if slide>.28 and p.y-altitude(origin_m-p.z)<.1:
+	for a in coin_flights.duplicate():
+		a[2]+=dt
+		var t=clampf(a[2]/.25,0,1)
+		a[0].global_position=a[1].lerp(p+Vector3.UP*.95,smoothstep(0.,1.,t))+Vector3.UP*sin(t*PI)*.9
+		a[0].rotation.y+=dt*14.
+		a[0].scale=Vector3.ONE*(1.-t*.82)
+		if t>=1:
+			a[0].queue_free()
+			coin_flights.erase(a)
+	crash_flash=maxf(0,crash_flash-dt)
+	if last_zone!=zone:
+		last_zone=zone
+		zone_fade=1.0
+	zone_fade=maxf(0,zone_fade-dt*.42)
+	if slide>.22 and p.y-altitude(origin_m-p.z)<.1:
 		slide_time+=dt
-		if last_track.distance_to(p)>.74:
+		if last_track.distance_to(p)>.9:
 			for s in [-1,1]:
 				var pos=p+Vector3(s,.031,1.36)
 				var mark=box(trail,pos,Vector3(.28,.008,1.26),"212836")
@@ -1533,9 +1630,11 @@ func effects_tick(dt,p):
 				if tracks.size()>86:
 					tracks.pop_front().queue_free()
 				if profile.quality>0 or s==1:
-					fragment(pos,Vector3(s*.5,1.15,1),"d5d8da",Vector3.ONE*.38,.62,true)
+					fragment(pos+Vector3.UP*.12,Vector3(s*.7,1.0,1.2),"d5d8da",Vector3.ONE*.38,.76,true)
+					if profile.quality>0:
+						fragment(pos+Vector3.UP*.22,Vector3(-v.x*.2,1.4,1.1),"a9b0b7",Vector3.ONE*.30,.52,true)
 			last_track=p
-	shake=move_toward(shake,0,dt*.57)
+	shake=move_toward(shake,0,dt*.72)
 	var buffeting=shake+.018*smoothstep(35.,75.,-v.z)
 	cam.h_offset=sin(clock*86)*buffeting
 	cam.v_offset=sin(clock*113)*shake*.63
@@ -1608,7 +1707,7 @@ func traffic_tick(dt,p,d):
 			box(n,Vector3(.65*s,.68,2),Vector3(.46,.19,.06),"ff3232")
 			for z in [-1.25,1.25]:
 				piece(n,Vector3(.91*s,.35,z),Vector3(.69,.24,.69),"181a22",4,Vector3(0,0,PI/2))
-		traffic.append([n,dist,randf_range(7,13),false])
+		traffic.append([n,dist,randf_range(7,13),false,false,999.0])
 	for a in traffic.duplicate():
 		a[1]+=a[2]*dt
 		var n=a[0]
@@ -1617,13 +1716,20 @@ func traffic_tick(dt,p,d):
 		if a[1]<d-20:
 			n.queue_free()
 			traffic.erase(a)
-		elif not a[3] and absf(a[1]-d)<4 and absf(n.position.x-p.x)<2 and p.y<1.6:
+		elif not a[3] and not a[4] and absf(a[1]-d)<4 and absf(n.position.x-p.x)<2 and p.y<1.6:
 			a[3]=true
 			v.z*=.68
 			crash(n,8)
 			fx("impact")
 			note="TRAFFIC"
 			timer=.8
+		elif not a[3] and not a[4]:
+			if absf(a[1]-d)<4 and -v.z>a[2]+5 and p.y<.5:
+				a[5]=minf(a[5],absf(n.position.x-p.x)-2.)
+			elif d-a[1]>=4:
+				a[4]=true
+				if a[5]>=0 and a[5]<.85:
+					award_near_miss()
 
 func band_energy(extension):
 	return .5*extension*extension+.0009*pow(extension,4)
@@ -1633,7 +1739,164 @@ func clean_pass():
 	clean+=1
 	if clean%3==0:
 		loot+=20
-		fuel+=.4
+		refill_nitro(.4)
 		timer=1.15
-		note="CLEAN RUN   /   +20 CR   +0.4 s BOOST"
+		note="NEAR MISS +12 CR   /   CLEAN +20 CR" if note.begins_with("NEAR MISS") else "CLEAN RUN   /   +20 CR   NITRO REFILL"
 		fx("confirmation_001",1.65)
+
+
+# Handling and feedback polish.
+const PERFECT_MIN=.89
+const PERFECT_MAX=.96
+var perfect_launch=false
+var launch_multiplier=1.0
+var launch_marker:ColorRect
+var nitro_label:Label
+var run_credits:Label
+var biome_label:Label
+var speed_overlay:Node2D
+var menu_tween:Tween
+var coin_flights=[]
+var coin_pulse=0.0
+var crash_flash=0.0
+var last_zone=-1
+var zone_fade=0.0
+var wind_audio=AudioStreamPlayer.new()
+var tension_audio=AudioStreamPlayer.new()
+
+func launch_power(extension):
+	var rest=Vector2(2.92,.47).length()
+	var travel=Vector2(rest,extension).length()-2.86
+	var full=Vector2(rest,12.).length()-2.86
+	var initial_stretch=rest-2.86
+	return sqrt(clampf((band_energy(travel)-band_energy(initial_stretch))/(band_energy(full)-band_energy(initial_stretch)),0,1))
+
+func perfect_power(power):
+	return power>=PERFECT_MIN and power<=PERFECT_MAX
+
+func steer_sensitivity():
+	return float(profile.sensitivity)/100.0
+
+func nitro_capacity():
+	return 1.5+rank_effect(1)*.45
+
+func refill_nitro(amount):
+	fuel=minf(nitro_capacity(),fuel+amount)
+
+func hazard_rows(k):
+	if k==0:
+		return [66,98,130,162,194,226,258,290]
+	var count=10
+	if lv[0]>=8:
+		count=7
+	# Reach maximum density gradually, never block all lanes.
+	count+=mini(2,floori(k/3.))
+	var result=[]
+	for i in count:
+		result.append(roundi((float(i)+.5)*300./count))
+	return result
+
+func reset_route():
+	wipe(world)
+	sections.clear()
+	hazards.clear()
+	pickups.clear()
+	cursor=-1
+	origin_m=0
+
+func animate_menu():
+	if mode in ["run","aim"] or not is_inside_tree():
+		return
+	if is_instance_valid(menu_tween):
+		menu_tween.kill()
+	ui.offset=Vector2(0,12)
+	menu_tween=create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	var colors=[]
+	for item in ui.get_children():
+		if item is CanvasItem:
+			colors.append([item,item.modulate])
+	menu_tween.set_parallel(true)
+	menu_tween.tween_property(ui,"offset",Vector2.ZERO,.20)
+	menu_tween.tween_method(func(alpha):
+		for item in colors:
+			if is_instance_valid(item[0]):
+				var tint:Color=item[1]
+				tint.a*=alpha
+				item[0].modulate=tint,.82,1.,.16)
+
+func draw_speed_effects():
+	if not is_instance_valid(speed_overlay) or mode!="run":
+		return
+	var strength=smoothstep(32.,58.,-v.z)
+	if flare>0:
+		strength=maxf(.6,strength)
+	if strength>.01:
+		var tint=Color("80eaff") if flare>0 else Color("ffffff")
+		for i in (12 if profile.quality==0 else 24):
+			var a=i*2.39996
+			var f=fposmod(i*.618+time*(1.4+strength),1.)
+			var ray=Vector2(cos(a)*662,sin(a)*386)
+			var from=Vector2(640,350)+ray*(.60+.56*f)
+			var to=from+ray.normalized()*(24+strength*64)*(.55+f*.7)
+			tint.a=strength*.36*sin(f*PI)
+			speed_overlay.draw_line(from,to,tint,1.5 if i%3 else 2.5,true)
+	if crash_flash>0:
+		var tint=Color(1,.19,.09,crash_flash*.45)
+		for i in 4:
+			speed_overlay.draw_rect(Rect2(i*5,i*5,1280-i*10,720-i*10),tint,false,5.)
+
+func init_polish_audio():
+	# Two short seamless synthesized loops. No new external assets.
+	var rng=RandomNumberGenerator.new()
+	rng.seed=712
+	for kind in 2:
+		var samples=PackedByteArray()
+		var count=11025
+		samples.resize(count*2)
+		var filtered=0.0
+		for i in count:
+			var t=float(i)/count
+			filtered=lerpf(filtered,rng.randf_range(-1,1),.23)
+			var envelope=smoothstep(0.,.04,t)*smoothstep(1.,.96,t)
+			var sample=filtered*.55 if kind==0 else sin(TAU*48*t+sin(TAU*5*t)*.32)*.18+sin(TAU*73*t)*.08+filtered*.07
+			samples.encode_s16(i*2,roundi(sample*envelope*30000))
+		var stream=AudioStreamWAV.new()
+		stream.format=AudioStreamWAV.FORMAT_16_BITS
+		stream.mix_rate=22050
+		stream.data=samples
+		stream.loop_mode=AudioStreamWAV.LOOP_FORWARD
+		stream.loop_end=count
+		var player=wind_audio if kind==0 else tension_audio
+		add_child(player)
+		player.stream=stream
+		player.volume_db=-70
+		player.play()
+
+func award_near_miss():
+	loot+=12
+	close_calls+=1
+	timer=1.1
+	note="NEAR MISS   +12 CR"
+	fx("confirmation_001",1.62)
+
+func enhanced_launch_sound():
+	var rng=RandomNumberGenerator.new()
+	rng.seed=177
+	var samples=PackedByteArray()
+	var count=10584
+	samples.resize(count*2)
+	var filtered=0.0
+	for i in count:
+		var t=float(i)/22050.
+		filtered=lerpf(filtered,rng.randf_range(-1,1),.35)
+		var pluck=sin(TAU*(110.*t+7.*(1.-exp(-t*18.))))*exp(-t*12.)*.48
+		var crack=filtered*exp(-t*36.)*.70
+		var thump=sin(TAU*48.*t)*exp(-t*14.)*.28
+		var rush=filtered*exp(-t*7.)*.15
+		var gain=smoothstep(0.,.002,t)*smoothstep(.48,.43,t)
+		samples.encode_s16(i*2,roundi(clampf((pluck+crack+thump+rush)*gain,-1,1)*30000))
+	var steam=AudioStreamWAV.new()
+	steam.format=AudioStreamWAV.FORMAT_16_BITS
+	steam.mix_rate=22050
+	steam.data=samples
+	return steam
