@@ -1114,3 +1114,8 @@ func trim_car(c,roof):
 	elif racer:
 		for i in 5:
 			box(body,Vector3(0,1.055-.014*i,1.16+i*.12),Vector3(1.07,.037,.064),"141a23")
+
+func _exit_tree():
+	motor.stop()
+	for player in effects.values():
+		player.stop()
