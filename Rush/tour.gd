@@ -1003,7 +1003,13 @@ func _physics_process(dt):
 		var analog=dial.axis(dt)
 		if axis==0:
 			axis=analog
-	steering=move_toward(steering,axis,dt*(32.0 if axis*steering<=0 else 19.0)*(1+.08*rank_effect(6))*steer_sensitivity())
+	# Ease into turns, but take up opposite lock quickly when dodging.
+	var response_rate=27.0 if axis!=0 else 35.0
+	if axis*steering<0:
+		response_rate=52.0
+	steering=lerpf(steering,axis,1.-exp(-response_rate*dt*(1.+.04*rank_effect(6))))
+	if absf(steering-axis)<.018:
+		steering=axis
 	if mode=="aim":
 		if held("pull") or Input.is_key_pressed(KEY_SPACE) or (not OS.has_feature("android") and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)):
 			pull=minf(12,pull+dt*9.5*(1+rank_effect(13)*.1)/(1+.075*pull))
@@ -1053,8 +1059,10 @@ func _physics_process(dt):
 		status.text=("RELEASE NOW   " if perfect_power(power) else "POWER    ")+"%d%%"%floori(power*100)
 
 	var speed=maxf(0,-v.z)
-	var side_speed=steering*12.*steer_sensitivity()*(1.+.035*rank_effect(6))
-	var angle=atan2(side_speed,maxf(speed,15.))
+	# Gentle near centre, more authority at full steering travel.
+	var turn=steering*(.78+.22*absf(steering))
+	var side_speed=turn*14.2*steer_sensitivity()*(1.+.035*rank_effect(6))
+	var angle=atan2(side_speed,maxf(speed,13.))
 	for wheel in wheels:
 		wheel.get_parent().rotation.y=-angle if wheel.get_parent().position.z<0 else 0
 	if mode=="run":
@@ -1065,9 +1073,11 @@ func _physics_process(dt):
 		var braking=held("brake") or Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)
 		slide=move_toward(slide,1. if braking and axis!=0 and speed>10 and grounded else 0.,dt*4.)
 		if not attached and grounded:
-			var grip=88.0 if axis==0 else (96.0 if axis*v.x<0 else 56.0)
-			var response=32.0 if axis==0 else 23.0
-			lateral=clampf(((0.0 if axis==0 else speed*tan(angle))-v.x)*response,-grip*(1+.06*rank_effect(5)),grip*(1+.06*rank_effect(5)))
+			var reversing=axis*v.x<0.
+			var grip=108. if axis==0 else (132. if reversing else 78.)
+			var response=36. if axis==0 else (33. if reversing else 23.)
+			var limit=grip*(1.+.06*rank_effect(5))
+			lateral=clampf((speed*tan(angle)-v.x)*response,-limit,limit)
 			acc.z+=9.81*(altitude(origin_m-p.z+1.)-altitude(origin_m-p.z))
 			acc.x+=lateral*(1.-slide*.47-wet*.11)*(.56 if slick>0 else 1.0)
 			acc.z+=2.35-rank_effect(2)*.26+absf(lateral)*.024
@@ -1099,7 +1109,9 @@ func _physics_process(dt):
 			p.x=clampf(p.x,-6.7,6.7)
 		for wheel in wheels:
 			wheel.rotate_x(v.z*dt/radius)
-		car.rotation.y=lerp_angle(car.rotation.y,-slide*steering*.37+atan2(-v.x,maxf(7,-v.z)),dt*12)
+		var heading=atan2(-v.x,maxf(10,-v.z))
+		var turn_in=-steering*.07*smoothstep(3.,16.,speed)
+		car.rotation.y=lerp_angle(car.rotation.y,heading+turn_in-slide*steering*.33,1.-exp(-16.*dt))
 		suspension(dt,p,acc,lateral)
 
 	if p.z< -4000:

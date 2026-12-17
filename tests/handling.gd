@@ -5,7 +5,8 @@ func test():
 	var g=load("res://Main.tscn").instantiate()
 	root.add_child(g)
 	g.set_physics_process(false)
-	g.profile.feel=1
+	g.profile.sensitivity=100
+	g.profile.wheel=0
 	g.lv=[0,0,0,0,0]
 	g.build()
 	var last=0.
@@ -21,6 +22,7 @@ func test():
 		last=-g.v.z
 	for side in [-1,1]:
 		g.start()
+		g.hazards.clear()
 		g.pull=12.
 		for i in 120:
 			g._physics_process(1./120)
@@ -30,11 +32,20 @@ func test():
 			g._physics_process(1./120)
 			count+=1
 		print("LANE ",side," ",count/120.)
-		assert(count<65)
+		assert(count<53)
 		g.fingers.clear()
 		for i in 30:
 			g._physics_process(1./120)
 		assert(absf(g.v.x)<.1)
+		g.fingers[0]="right" if side<0 else "left"
+		for i in 25:
+			g._physics_process(1./120)
+		assert(g.v.x*side< -10.)
+		g.fingers[0]="left" if side<0 else "right"
+		for i in 18:
+			g._physics_process(1./120)
+		print("REVERSE ",side," ",g.v.x)
+		assert(g.v.x*side>0.)
 		g.menu()
 	g.generate_section(4)
 	g.generate_section(5)
