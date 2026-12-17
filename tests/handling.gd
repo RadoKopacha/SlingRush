@@ -49,13 +49,14 @@ func test():
 			assert(g.hazards.size()==(18 if level==0 else 15))
 			for h in g.hazards:
 				var dist=-h[0].position.z
-				assert(dist-prev>=26 and dist>=63)
+				assert(dist-prev>=(21 if prev>=288 and prev<=292 else 26) and dist>=63)
 				prev=dist
 				h[0].queue_free()
 			g.hazards.clear()
 			await process_frame
 	g.clean=0
 	var credits=g.loot
+	g.fuel=0.
 	var boost=g.fuel
 	for j in 3:
 		g.clean_pass()

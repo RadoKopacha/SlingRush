@@ -8,11 +8,13 @@ wait_for() {
   echo "Missing $1"
   return 1
 }
+package=$(sed -n 's/^package\/unique_name="\(.*\)"$/\1/p' Rush/export_presets.cfg)
+test -n "$package"
 adb install -r SlingRush.apk
 adb shell wm size 720x1280
 adb shell wm density 280
 adb logcat -c
-adb shell monkey -p com.radokopacha.slingrush.tour16 -c android.intent.category.LAUNCHER 1
+adb shell monkey -p "$package" -c android.intent.category.LAUNCHER 1
 sleep 22
 adb exec-out screencap -p > home.png
 adb shell input tap 980 56
@@ -44,7 +46,7 @@ adb exec-out screencap -p > paused.png
 adb shell input tap 650 300
 sleep 1
 adb exec-out screencap -p > road.png
-adb shell pidof com.radokopacha.slingrush.tour16
+adb shell pidof "$package"
 wait_for 'SR_INPUT boost'
 wait_for 'SR_WHEEL_TURN'
 if adb logcat -d | grep -E 'SCRIPT ERROR|FATAL EXCEPTION|Fatal signal'; then exit 1; fi
