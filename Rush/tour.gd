@@ -773,6 +773,7 @@ func start():
 	display()
 
 func display():
+	dial=null
 	wipe(ui)
 	if mode=="aim":
 		bubble(404,596,472,94,OUT)
@@ -794,6 +795,9 @@ func display():
 
 
 	if mode=="run":
+		if profile.wheel:
+			dial=preload("res://wheel.gd").new()
+			ui.add_child(dial)
 		feedback=pop("",338,45,604,24,SUN)
 
 func resume_run():
@@ -801,6 +805,8 @@ func resume_run():
 	display()
 
 func _input(e):
+	if mode=="run" and is_instance_valid(dial) and dial.capture(e):
+		return
 	if e.is_action_pressed("ui_cancel"):
 		if mode=="run":
 			mode="paused"
@@ -859,6 +865,10 @@ func _physics_process(dt):
 	var p=car.position
 	p.y=maxf(0,p.y-altitude(origin_m-p.z))
 	var axis=float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))-float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
+	if mode=="run" and is_instance_valid(dial):
+		var analog=dial.axis(dt)
+		if axis==0:
+			axis=analog
 	steering=move_toward(steering,axis,dt*(32.0 if axis*steering<=0 else 19.0)*(1+.08*rank_effect(6)))
 	if mode=="aim":
 		if Input.is_key_pressed(KEY_SPACE) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
@@ -1111,10 +1121,11 @@ func settings():
 	wipe(ui)
 	bubble(300,60,680,590,OUT)
 	pop("SETTINGS",300,78,680,34)
-	option("Sound    "+("ON" if sound_on else "OFF"),356,150,568,switch_audio)
-	option("Steering    "+["Soft","Standard","Quick"][profile.feel],356,235,568,change.bind("feel",3))
-	option("Graphics    "+["Battery","Balanced","High"][profile.quality],356,320,568,change.bind("quality",3))
-	option("Haptics    "+("ON" if profile.buzz else "OFF"),356,405,568,change.bind("buzz",2))
+	option("Sound    "+("ON" if sound_on else "OFF"),356,139,568,switch_audio)
+	option("Controls    "+("Wheel + keys" if profile.wheel else "Keyboard"),356,215,568,change.bind("wheel",2),Color("286268"))
+	option("Sensitivity    "+["Soft","Standard","Quick"][profile.feel],356,291,568,change.bind("feel",3))
+	option("Graphics    "+["Battery","Balanced","High"][profile.quality],356,367,568,change.bind("quality",3))
+	option("Haptics    "+("ON" if profile.buzz else "OFF"),356,443,568,change.bind("buzz",2))
 	option("BACK",356,535,270,menu,ACCENT)
 	option("QUIT",654,535,270,get_tree().quit)
 
@@ -1190,7 +1201,8 @@ func _exit_tree():
 
 
 # Tour profile and garage
-var profile={"paint":0,"rim":0,"feel":1,"quality":1,"buzz":1,"wins":[],"miles":0,"day":"","daily":0,"career":0}
+var dial
+var profile={"wheel":0,"paint":0,"rim":0,"feel":1,"quality":1,"buzz":1,"wins":[],"miles":0,"day":"","daily":0,"career":0}
 const LACQUER=["","d73b39","ffc04a","227982","4162b6","eee9d9","313438","c4719b"]
 const ALLOY=["cbd5db","eeb75f","3a414c","edeeef","cf6646"]
 const GOALS=["Travel 200 m","Collect 15 coins","Reach 180 km/h","Drift for 1 second","Make 2 close passes"]
