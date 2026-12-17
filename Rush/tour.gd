@@ -84,7 +84,7 @@ func _ready():
 	add_child(launcher)
 	for s in [-1,1]:
 		box(launcher,Vector3(s*4,1.3,0),Vector3(.4,2.6,.4),"593843")
-		box(launcher,Vector3(s*4,2.45,0),Vector3(.6,.4,.6),"ffad17")
+		box(launcher,Vector3(s*4,1.12,0),Vector3(.6,.4,.6),"ffad17")
 		for h in [.22,1.92,2.2]:
 			box(launcher,Vector3(s*4,h,0),Vector3(.48,.12,.48),"252e43")
 		box(launcher,Vector3(s*4,.12,0),Vector3(.91,.24,.92),"344258")
@@ -526,10 +526,17 @@ func spawn_hazards(id):
 	var base=k*300
 	var rng=RandomNumberGenerator.new()
 	rng.seed=hash(Vector2i(run_seed,k))
-	for i in 10:
-		var x=[0,-4,3,0,4,-3][rng.randi_range(0,5)]
-		var distance=base+25+i*29+rng.randi_range(-4,4)
+	# Keep the approach clear and allow a full lane change between rows.
+	var spacing=75 if k==0 or lv[0]>=8 else 50
+	for i in range(0,300,spacing):
+		var distance=base+i+spacing-9+rng.randi_range(-3,3)
+		var x=[-4.7,0.,4.7][rng.randi_range(0,2)]
 		var kind=rng.randi_range(0,9)
+		if distance<100:
+			kind=[4,6,9][rng.randi_range(0,2)]
+			x=4.7 if rng.randf()>.5 else -4.7
+		elif kind==1 and x==0:
+			x=4.7 if rng.randf()>.5 else -4.7
 		if distance<start_m or distance>=end_m:
 			continue
 		var n=Node3D.new()
@@ -662,32 +669,40 @@ func pop(txt,x,y,w,sz,col=Color.WHITE,stroke=7):
 	l.size.x=w
 	return l
 
-func draw_lobby(shop):
-	option("GARAGE",26,112,210,garage,Color("34626c"))
-	option("TOUR LOG",26,194,210,journal)
-	bubble(26,24,235,65,OUT)
-	pop("%d CR"%cash,26,38,235,26,SUN)
-	bubble(920,24,176,65,OUT)
-	pop("BEST   %d m"%best,920,42,176,19)
-	bubble(1106,24,151,65,Color("3c5460"),settings)
-	pop("SETTINGS",1106,42,151,19)
-	bubble(407,18,466,103,OUT)
-	pop(("NEW   " if evolved else "")+NAMES[tier].to_upper(),407,25,466,32)
-	pop("FINAL EVOLUTION" if tier==15 else "%d MORE TO UNLOCK %s"%[5-total()%5,NAMES[tier+1].to_upper()],407,70,466,14,SUN)
+func draw_lobby(_shop):
+	var navy=Color("142332")
+	var teal=Color("286268")
+	var cream=Color("fff1d2")
+	bubble(20,18,1240,82,navy)
+	pop("SLING",38,35,114,32,cream)
+	pop("RUSH",145,35,102,32,ACCENT)
+	pop("BEST   %d m"%best,280,42,224,22,PAPER)
+	pop("%d CR"%cash,523,38,227,27,SUN)
+	for item in [["GARAGE",garage],["TOUR LOG",journal],["SETTINGS",settings]]:
+		var x=765+["GARAGE","TOUR LOG","SETTINGS"].find(item[0])*162
+		bubble(x,30,152,56,teal if x==765 else Color("304255"),item[1])
+		pop(item[0],x,45,152,18)
+	bubble(26,139,312,147,navy)
+	pop("CLASS  %02d   /   16"%(tier+1),39,155,286,16,SUN)
+	pop(NAMES[tier].to_upper(),33,179,298,31,cream)
 	for j in 5:
-		bubble(453+j*76,102,70,5,ACCENT if tier==15 or j<total()%5 else BLUE,Callable(),2)
+		bubble(48+j*55,228,49,6,ACCENT if tier==15 or j<total()%5 else BLUE,Callable(),2)
+	pop("FINAL EVOLUTION" if tier==15 else "%d upgrades to %s"%[5-total()%5,NAMES[tier+1]],30,245,304,16,PAPER)
+	bubble(0,501,1280,222,navy,Callable(),0)
 	for i in 5:
-		var x=24+i*175
-		bubble(x,521,164,168,Color("22292e"),buy.bind(i))
-		var stripe=Color(["ff7951","efc269","72bcd6","9fba92","df8c76"][i])
-		bubble(x+14,523,136,5,stripe,Callable(),2)
-		pop(PARTS[i].to_upper(),x,535,164,20)
-		pop(HINT[i],x,568,164,14,PAPER)
-		pop("LV %d / 15"%lv[i],x,594,164,13,stripe)
-		price_tag(i,x+9,620,146)
-	bubble(908,521,348,168,ACCENT,start)
-	pop("DRIVE",908,560,348,43)
-	pop("SPACE TO LAUNCH",908,628,348,14)
+		var x=18+i*177
+		var available=lv[i]<15 and cash>=price(i)
+		bubble(x,521,165,178,Color("28494f") if available else Color("233447"),buy.bind(i))
+		pop(PARTS[i].to_upper(),x,535,165,21,cream)
+		pop(HINT[i],x,566,165,15,Color("bed1d9"))
+		pop("LEVEL  %d / 15"%lv[i],x,594,165,14,SUN)
+		bubble(x+13,621,139,4,BLUE,Callable(),2)
+		if lv[i]>0:
+			bubble(x+13,621,139*lv[i]/15.,4,SUN,Callable(),2)
+		price_tag(i,x+10,633,145)
+	bubble(911,521,349,178,Color("e95423"),start)
+	pop("DRIVE   ›",911,559,349,44)
+	pop("HOLD SPACE   /   RELEASE TO GO",911,632,349,16,cream)
 
 func price_tag(i,x,y,w):
 	var cost=price(i)
@@ -844,7 +859,7 @@ func _physics_process(dt):
 	var p=car.position
 	p.y=maxf(0,p.y-altitude(origin_m-p.z))
 	var axis=float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))-float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
-	steering=move_toward(steering,axis,dt*(19.0 if axis*steering<=0 else 9.0)*(1+.08*rank_effect(6)))
+	steering=move_toward(steering,axis,dt*(32.0 if axis*steering<=0 else 19.0)*(1+.08*rank_effect(6)))
 	if mode=="aim":
 		if Input.is_key_pressed(KEY_SPACE) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 			pull=minf(12,pull+dt*9.5*(1+rank_effect(13)*.1)/(1+.075*pull))
@@ -863,7 +878,7 @@ func _physics_process(dt):
 	
 	for i in 2:
 		var side=2*i-1
-		var anchor=Vector3(side*4,2.45,0)
+		var anchor=Vector3(side*4,1.12,0)
 		var hook=p+Vector3(side*1.08,.65,.0)
 		var delta=anchor-hook
 		var b=bands[i]
@@ -871,19 +886,26 @@ func _physics_process(dt):
 		if b.visible:
 			b.position=(anchor+hook)*.5
 			b.look_at(anchor)
-			var stretch=maxf(0,delta.length()-3.43)
+			# Two elastic bands, lightly preloaded, with axial damping on recoil.
+			var stretch=maxf(0,delta.length()-2.86)
 			var width=1.0/sqrt(1+stretch*.29)
 			b.scale=Vector3(width,width,delta.length())
 			var rate=-v.dot(delta.normalized())
-			var k=11150+rank_effect(0)*2380
+			var k=10500.+rank_effect(0)*2180.
 			if stretch>0:
-				force+=delta.normalized()*maxf(0,k*stretch*(1+.004*stretch*stretch)+210*rate)
+				force+=delta.normalized()*maxf(0,k*stretch*(1.+.0036*stretch*stretch)+355.*rate)
 	if mode=="aim":
-		var power=clampf(pull/12.0,0,1)
+		# Speed scales with the square root of the elastic potential.
+		var rest=Vector2(2.92,.47).length()
+		var travel=Vector2(rest,pull).length()-2.86
+		var full=Vector2(rest,12.).length()-2.86
+		var initial_stretch=rest-2.86
+		var power=sqrt(clampf((band_energy(travel)-band_energy(initial_stretch))/(band_energy(full)-band_energy(initial_stretch)),0,1))
 		meter.size.x=416*power
 		status.text="POWER    %d%%"%floori(power*100)
 	var speed=maxf(0,-v.z)
-	var angle=steering*[.76,1.,1.24][profile.feel]*minf(.58,8.7/(speed+4))
+	var side_speed=steering*[9.,12.,14.5][profile.feel]*(1.+.035*rank_effect(6))
+	var angle=atan2(side_speed,maxf(speed,15.))
 	for wheel in wheels:
 		wheel.get_parent().rotation.y=-angle if wheel.get_parent().position.z<0 else 0
 	if mode=="run":
@@ -894,16 +916,16 @@ func _physics_process(dt):
 		var braking=Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)
 		slide=move_toward(slide,1. if braking and axis!=0 and speed>10 and grounded else 0.,dt*4.)
 		if not attached and grounded:
-			var grip=58.0 if axis==0 else (45.0 if axis*v.x<0 else 29.0)
-			var response=23.0 if axis==0 else 14.0
+			var grip=88.0 if axis==0 else (96.0 if axis*v.x<0 else 56.0)
+			var response=32.0 if axis==0 else 23.0
 			lateral=clampf(((0.0 if axis==0 else speed*tan(angle))-v.x)*response,-grip*(1+.06*rank_effect(5)),grip*(1+.06*rank_effect(5)))
 			acc.z+=9.81*(altitude(origin_m-p.z+1.)-altitude(origin_m-p.z))
-			acc.x+=lateral*(1.-slide*.47-wet*.11)*(.36 if slick>0 else 1.0)
+			acc.x+=lateral*(1.-slide*.47-wet*.11)*(.56 if slick>0 else 1.0)
 			acc.z+=2.35-rank_effect(2)*.26+absf(lateral)*.024
 			if braking:
 				acc.z+=8
 		if not attached and not grounded:
-			acc.x+=steering*(12.0+rank_effect(14)*2.0)-v.x*2.6
+			acc.x+=clampf((side_speed-v.x)*8.,-28.,28.)
 		if not attached and fuel>0 and Input.is_key_pressed(KEY_W):
 			acc.z-=10.7+rank_effect(4)*1.2
 			fuel=maxf(0,fuel-dt)
@@ -922,8 +944,9 @@ func _physics_process(dt):
 		rebound=lerpf(rebound,0,dt*9)
 		body.position.y=radius-.39+rebound
 		if absf(p.x)>6.7:
-			v.x*= -.25
-			v.z*=.96
+			if absf(v.x)>3.:
+				v.z*=.98
+			v.x=0.
 			p.x=clampf(p.x,-6.7,6.7)
 		for wheel in wheels:
 			wheel.rotate_x(v.z*dt/radius)
@@ -942,17 +965,17 @@ func _physics_process(dt):
 	for a in hazards:
 		var obj=a[0]
 		if a[1]==2:
-			obj.position.x=a[2]+sin(time*1.6+a[2])*2
+			obj.position.x=a[2]+sin(time*1.35+a[2])*1.15
 			obj.rotation.z=.24*sin(time*4)
 		var kind=a[1]
 		if kind==5:
 			obj.position.y=.81
-			obj.position.x=a[2]+2.25*sin(time*1.35+a[2])
+			obj.position.x=a[2]+1.25*sin(time*1.35+a[2])
 			obj.rotation.z=-obj.position.x/.82
 		var gap=obj.global_position.z-p.z
 		var reach=3.82 if kind==8 else 2.35
 		var width=[1.9,3.5,1.42,2.05,1.95,1.82,2.12,2.32,2.11,2.4][kind]
-		var clearance=absf(obj.position.x-p.x)-width
+		var clearance=absf(obj.position.x-p.x)-(width-.17)
 		if not a[3] and not a[4] and gap>reach and gap<reach+2:
 			a[4]=true
 			if kind!=2 and clearance>=0 and clearance<.68 and speed>=25 and p.y<.5:
@@ -985,8 +1008,8 @@ func _physics_process(dt):
 	car.position=p
 	car.rotation.x=atan(altitude(origin_m-p.z+1.)-altitude(origin_m-p.z))
 	cam.fov=lerpf(cam.fov,63+minf(13,speed*.26)+(4 if flare>0 else 0)+pull*.42,dt*4)
-	cam.position=Vector3(p.x*.82-v.x*.075,3.45+p.y,p.z+7.6+speed*.023)
-	cam.look_at(p+Vector3(v.x*.14,.38,-5))
+	cam.position=Vector3(p.x*.81-v.x*.032,3.45+p.y,p.z+7.6+speed*.023)
+	cam.look_at(p+Vector3(v.x*.065,.38,-5))
 	if mode=="run":
 		hud.text="%d km/h"%roundi(maxf(0,-v.z)*3.6)
 		status.text="%d m"%d
@@ -1460,8 +1483,8 @@ func traffic_tick(dt,p,d):
 	if traffic.is_empty() or traffic.back()[1]<d+125:
 		var n=Node3D.new()
 		trail.add_child(n)
-		var dist=d+randf_range(148,185)
-		var lane=[-5,0,5].pick_random()
+		var dist=maxf(240,d+randf_range(148,185))
+		var lane=[-5,5].pick_random()
 		n.position.x=lane
 		box(n,Vector3(0,.61,0),Vector3(1.86,.7,3.98),["b63630","417789","dbb474"].pick_random())
 		box(n,Vector3(0,1.15,.18),Vector3(1.61,.62,2.1),"212c3a")
@@ -1485,3 +1508,6 @@ func traffic_tick(dt,p,d):
 			fx("impact")
 			note="TRAFFIC"
 			timer=.8
+
+func band_energy(extension):
+	return .5*extension*extension+.0009*pow(extension,4)
