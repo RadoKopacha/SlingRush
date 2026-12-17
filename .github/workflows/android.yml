@@ -47,6 +47,9 @@ jobs:
           godot --headless --path Rush --script "$PWD/tests/garage.gd" --quit-after 200 2>&1 | tee garage.log
           grep -q GARAGE_PASS garage.log
           if grep -E 'SCRIPT ERROR|ERROR:' garage.log | grep -v 'resources still in use at exit'; then exit 1; fi
+          godot --headless --path Rush --script "$PWD/tests/polish.gd" --quit-after 600 2>&1 | tee polish.log
+          grep -q POLISH_PASS polish.log
+          if grep -E 'SCRIPT ERROR|ERROR:' polish.log | grep -v 'resources still in use at exit'; then exit 1; fi
           godot --headless --path Rush --script "$PWD/tests/mobile.gd" --quit-after 600 | tee test.log
           grep -q MOBILE_PASS test.log
           godot --headless --path Rush --export-debug Android "$PWD/SlingRush.apk"
@@ -60,7 +63,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "roadline-$GITHUB_RUN_NUMBER" SlingRush.apk --target "$GITHUB_SHA" --prerelease --title "SlingRush Tour 1.6" --notes "Signed Android debug build. Denser runs, three daily missions and coin wallet. Separate install and progress."
+          gh release create "roadline-$GITHUB_RUN_NUMBER" SlingRush.apk --target "$GITHUB_SHA" --prerelease --title "SlingRush Tour 1.7" --notes "Signed Android debug build. Perfect launch timing, adjustable steering, animated pickups, progressive difficulty, nitro, near misses, new crash effects and sound. Separate install and progress."
           gh release view "roadline-$GITHUB_RUN_NUMBER" --json assets --jq '.assets[].url'
       - name: Configure virtual display
         run: |
